@@ -54,7 +54,7 @@ def setup_case(tmp_path, monkeypatch):
         all_writers_use_publication_guard=True)
 
     def make(mode="today_genie", *, suffix="abcdef12", source="https://example.test/news?a=1", parent=None,
-             editorial="READY", customer_claim=""):
+             editorial="READY", customer_claim="", meta_overrides=None):
         product = safety.PRODUCTS[mode]
         plan = {"schema": safety.SCHEMA, "product_code": product, "publication_date": "2026-09-10",
             "frozen_at": (NOW-timedelta(minutes=15)).isoformat(), "excluded_reason_counts": {},
@@ -75,6 +75,8 @@ def setup_case(tmp_path, monkeypatch):
                 "reader_surface_complete": True,
                 "reader_surface_ready_count": 5,
             })
+        if meta_overrides:
+            meta.update(meta_overrides)
         parts = []
         for role in (["top"] if mode == "keysuri_global_tech" else ["top", "bottom"]):
             path = tmp_path / f"{mode}_{role}.jpg"
@@ -151,6 +153,44 @@ def test_same_run_id_changed_body_cannot_reuse_the_previous_signed_review(setup_
     assert result["reason_codes"] == ["CANDIDATE_CHANGED_REVIEW_REQUIRED"]
     assert not called
     assert not list(store._local_root().glob("publication_attempts/*.json"))
+
+
+def corrected_natural_scope_metadata():
+    repairs = ["keysuri_korean_connector_ellipsis_repaired", "keysuri_korean_repeated_token_repaired"]
+    return {
+        "target_date": "2026-09-10", "response_status": None, "execution_class": "natural_scheduled",
+        "artifact_storage_durable": True, "email_sent": True, "owner_email_delivery_status": "smtp_accepted",
+        "runtime_safety_status": "RUNTIME_SAFETY_PASS", "unknown_issue_codes": [],
+        "copy_review_required": True, "original_copy_revision": {"owner_mail_state": "SMTP_ACCEPTED"},
+        "customer_surface_status": "PRODUCT_REVIEW_REQUIRED",
+        "product_surface_issue_codes": ["customer_surface_claim_scope_unverified"],
+        "product_surface_blocking_issue_codes": ["customer_surface_claim_scope_unverified"],
+        "issue_codes": repairs, "repaired_issue_codes": repairs,
+        "visible_text_quality_issue_codes": repairs, "visible_text_quality_status": "pass",
+        "visible_text_ellipsis_repaired": True, "visible_text_repeated_token_repaired": True,
+        "repair_history": [{"before": "x.. y", "after": "x y"}],
+    }
+
+
+def test_corrected_natural_scope_warning_requires_complete_authenticated_review(setup_case):
+    candidate = setup_case("keysuri_korea_tech", meta_overrides=corrected_natural_scope_metadata())
+    incomplete = helper_event_for(candidate, source_attested=False)
+    called = []
+    result = run_helper_event(candidate, incomplete, sender=lambda *a: called.append(a))
+    assert result["customer_send_authorized"] is False
+    assert not called
+    assert not list(store._local_root().glob("publication_attempts/*.json"))
+
+
+def test_corrected_natural_scope_warning_passes_complete_bound_review_once(setup_case):
+    candidate = setup_case("keysuri_korea_tech", meta_overrides=corrected_natural_scope_metadata())
+    event = helper_event_for(candidate)
+    called = []
+    result = run_helper_event(candidate, event, sender=lambda frozen, plan, audit: called.append((frozen, plan, audit)) or {"outcome": "ACCEPTED_ALL"})
+    assert result["verdict"] == "PASS", result.get("reason_codes")
+    assert result["customer_send_authorized"] is True
+    assert len(called) == 1
+    assert len(list(store._local_root().glob("publication_attempts/*.json"))) == 1
 
 
 def helper_event_for(candidate, *, verdict="PASS", source_status="PASS", source_attested=True,

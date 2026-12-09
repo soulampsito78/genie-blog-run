@@ -59,12 +59,61 @@ SOURCE_SCOPE_REVIEW_CODES = frozenset({
 })
 
 
+# These are recorded successful text repairs, not unresolved warnings. They
+# remain in the immutable artifact and do not grant an automatic QA pass.
+_KEYSURI_VERIFIED_TEXT_REPAIRS = {
+    "keysuri_korean_connector_ellipsis_repaired": "visible_text_ellipsis_repaired",
+    "keysuri_korean_repeated_token_repaired": "visible_text_repeated_token_repaired",
+}
+
+
+def _keysuri_corrected_natural_run_completed(meta):
+    """Recognize the direct service artifact when it has no HTTP status field.
+
+    This is eligibility for independent review only. Exact MIME and candidate
+    binding, all review dimensions and the delivery guards remain mandatory.
+    An explicit non-200 status is never treated as an absent status.
+    """
+    revision = meta.get("original_copy_revision")
+    return bool(
+        meta.get("mode") in {"keysuri_global_tech", "keysuri_korea_tech"}
+        and meta.get("response_status") is None
+        and meta.get("execution_class") == "natural_scheduled"
+        and meta.get("artifact_status") == "emailed"
+        and meta.get("artifact_storage_durable") is True
+        and meta.get("email_sent") is True
+        and meta.get("owner_email_delivery_status") == "smtp_accepted"
+        and meta.get("reader_surface_enforced") is True
+        and meta.get("reader_surface_complete") is True
+        and meta.get("unknown_issue_codes") == []
+        and meta.get("copy_review_required") is True
+        and isinstance(revision, Mapping)
+        and revision.get("owner_mail_state") == "SMTP_ACCEPTED"
+    )
+
+
+def _verified_keysuri_text_repairs(meta):
+    if (not _keysuri_corrected_natural_run_completed(meta)
+            or meta.get("visible_text_quality_status") != "pass"):
+        return frozenset()
+    repaired = meta.get("repaired_issue_codes")
+    quality = meta.get("visible_text_quality_issue_codes")
+    history = meta.get("repair_history")
+    if not isinstance(repaired, list) or not isinstance(quality, list) or not isinstance(history, list) or not history:
+        return frozenset()
+    return frozenset(
+        code for code, flag in _KEYSURI_VERIFIED_TEXT_REPAIRS.items()
+        if code in repaired and code in quality and meta.get(flag) is True
+    )
+
+
 def source_scope_manual_review_eligible(meta, *, now=None):
     from datetime import datetime
     from zoneinfo import ZoneInfo
     if not isinstance(meta, dict) or meta.get("mode") not in {"today_genie", "keysuri_global_tech", "keysuri_korea_tech"}:
         return False
-    if meta.get("response_status") != 200 or meta.get("validation_result") != "pass" or meta.get("runtime_safety_status") != "RUNTIME_SAFETY_PASS":
+    if ((meta.get("response_status") != 200 and not _keysuri_corrected_natural_run_completed(meta))
+            or meta.get("validation_result") != "pass" or meta.get("runtime_safety_status") != "RUNTIME_SAFETY_PASS"):
         return False
     if meta.get("customer_surface_status") not in {"CUSTOMER_SURFACE_PASS", "PRODUCT_REVIEW_REQUIRED"}:
         return False
@@ -89,7 +138,8 @@ def source_scope_manual_review_eligible(meta, *, now=None):
     if not valid:
         return False
     codes.extend(nested_codes)
-    if not set(codes) & SOURCE_SCOPE_REVIEW_CODES or any(c not in SOURCE_SCOPE_REVIEW_CODES | ALL_HARMLESS_EDITORIAL_CODES for c in codes):
+    verified_repairs = _verified_keysuri_text_repairs(meta)
+    if not set(codes) & SOURCE_SCOPE_REVIEW_CODES or any(c not in SOURCE_SCOPE_REVIEW_CODES | ALL_HARMLESS_EDITORIAL_CODES | verified_repairs for c in codes):
         return False
     if meta["mode"] != "today_genie" and (meta.get("safety_verdict") != "SAFE" or meta.get("editorial_verdict") not in {"READY", "REVIEW"}):
         return False
