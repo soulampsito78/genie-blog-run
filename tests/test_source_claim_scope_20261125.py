@@ -37,6 +37,42 @@ def inspect(text, original, *, lead=False):
     return diagnostic
 
 
+@pytest.mark.parametrize("text, flagged", [
+    ("아세안 전력 수요가 2045년 2.6배가 될 전망입니다.", True),
+    ("아세안의 에너지 수요는 2045년 2.6배가 될 전망입니다.", False),
+    ("아세안의 전력망 협력에 한국 기업이 참여할 수 있습니다.", False),
+])
+def test_korea_energy_forecast_does_not_become_electricity_forecast(text, flagged):
+    source = {
+        "source_pack": {
+            "sources": [{"source_id": "s", "title": "아세안 전력망", "snippet": "전력망 협력"}],
+            "claims": [{"claim_id": "n", "source_ids": ["s"],
+                        "summary": "2045년 아세안의 에너지 수요가 지금의 2.6배가 될 전망이다."}],
+        },
+        "top_5_news": {"items": [{"news_id": "n", "source_ids": ["s"]}]},
+    }
+    payload = {"top_5_news": {"items": [{"news_id": "n", "headline": "아세안 전력망", "summary": text}]}}
+    result = prepare_final_customer_copy("keysuri_korea_tech", payload, source_input=source)
+    codes = result[PRODUCT_SURFACE_DIAGNOSTIC_KEY]["issue_codes"]
+    assert (CLAIM_SCOPE_UNVERIFIED in codes) is flagged
+    assert result["top_5_news"] == payload["top_5_news"]
+
+
+def test_energy_forecast_claim_cannot_be_borrowed_from_other_article():
+    source = {
+        "source_pack": {
+            "sources": [{"source_id": "s", "title": "전력 전망", "snippet": "전력 수요"}],
+            "claims": [{"claim_id": "other", "source_ids": ["other-source"],
+                        "summary": "에너지 수요가 2045년 2.6배가 될 전망이다."}],
+        },
+        "top_5_news": {"items": [{"news_id": "n", "source_ids": ["s"]}]},
+    }
+    payload = {"top_5_news": {"items": [{"news_id": "n", "headline": "전력 전망",
+                                          "summary": "전력 수요가 2045년 2.6배가 될 전망입니다."}]}}
+    result = prepare_final_customer_copy("keysuri_korea_tech", payload, source_input=source)
+    assert CLAIM_SCOPE_UNVERIFIED not in result[PRODUCT_SURFACE_DIAGNOSTIC_KEY]["issue_codes"]
+
+
 @pytest.mark.parametrize("lead", [False, True])
 def test_company_object_completion_and_reported_price_cannot_be_upgraded(lead):
     original = source_input("Amazon's Decart acquisition", "A decision to acquire Decart for a reported $7.5 billion.")
