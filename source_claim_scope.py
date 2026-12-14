@@ -22,13 +22,15 @@ def selected_source_evidence(prompt_input: Mapping[str, Any]) -> list[dict[str, 
         ids = set(item.get("source_ids") or [])
         matched = [s for s in sources if isinstance(s, Mapping) and s.get("source_id") in ids]
         for source in matched:
+            article = source.get("article_evidence")
+            article = article if isinstance(article, Mapping) else {"status": "UNAVAILABLE"}
             result.append({
                 "news_id": item.get("news_id"), "source_id": source.get("source_id"),
                 "source_url": source.get("source_url"),
                 "title": str(source.get("title") or "")[:1000],
                 "snippet": str(source.get("snippet") or "")[:4000],
-                "article_evidence": source.get("article_evidence") or {"status": "UNAVAILABLE"},
-                "evidence_scope": "ARTICLE_EXTRACT_AND_RSS" if (source.get("article_evidence") or {}).get("status") == "EXTRACTED" else "RSS_METADATA_ONLY",
+                "article_evidence": article,
+                "evidence_scope": "ARTICLE_EXTRACT_AND_RSS" if article.get("status") == "EXTRACTED" else "RSS_METADATA_ONLY",
             })
     return result
 
