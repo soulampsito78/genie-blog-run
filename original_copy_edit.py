@@ -165,7 +165,7 @@ def editable_segments(saved_html):
 
 def _global_copy_headers(meta, fields, replacements):
     """Only project a title edit if TOP1 and both owner HTML fields agree."""
-    if meta.get("mode") != "keysuri_global_tech" or meta.get("subject_source") != "generated_top_signal_headline":
+    if meta.get("mode") not in {"keysuri_global_tech", "keysuri_korea_tech"} or meta.get("subject_source") != "generated_top_signal_headline":
         return {}
     from keysuri_email_identity import build_keysuri_subject_artifact_fields
     from keysuri_quality_adjudication import _review_subject

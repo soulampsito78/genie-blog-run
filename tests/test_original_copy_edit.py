@@ -397,6 +397,58 @@ def test_incomplete_global_title_edit_rejected_before_persistence(scheduled_glob
     sender.assert_not_called()
 
 
+@pytest.fixture
+def scheduled_korea(setup):
+    from keysuri_email_identity import build_keysuri_subject_artifact_fields
+    from keysuri_quality_adjudication import _review_subject
+    now = datetime.now(ZoneInfo("Asia/Seoul"))
+    run = now.strftime("%Y%m%d_173001_keysuri_korea_tech_") + "abc12345"
+
+    def headers(title):
+        return build_keysuri_subject_artifact_fields(
+            "keysuri_korea_tech", run_id=run, trigger_source="scheduled_service_full_run",
+            generated_briefing={"top_5_news": {"items": [{"korean_title": title}]}},
+            include_customer=True)
+
+    old, new = headers("원전 공론화 지연"), headers("원전 권고안 발표 예정")
+    meta = {**old, "mode": "keysuri_korea_tech", "run_id": run,
+            "candidate_email_subject": old["owner_email_subject"],
+            "owner_email_subject": _review_subject(old["owner_email_subject"]),
+            "scheduled_slot": "18:30", "execution_class": "natural_scheduled",
+            "kst_schedule_date": now.date().isoformat(), "trigger_source": "scheduled_service_full_run",
+            "owner_review_status": "pending_review", "customer_delivery_status": "not_sent"}
+    def rows(data):
+        return [data["owner_email_subject"], data["owner_email_preheader"],
+                "1. " + data["subject_top_headline"]]
+    html = "".join(f"<p>{v}</p>" for v in rows(old)) + '<img src="cid:keep"><p>다음 소식</p>'
+    artifacts.artifact_email_path(run).write_bytes(html.encode())
+    artifacts.artifact_json_path(run).write_text(json.dumps(meta), encoding="utf-8")
+    edits = [{"field_id": f["field_id"], "before_sha256": f["text_sha256"], "replacement": value}
+             for f, value in zip(edit.editable_segments(html)[1], rows(new))]
+    basis = {"expected_html_sha256": sha256(html.encode()).hexdigest(),
+             "expected_meta_sha256": edit._digest(meta)}
+    return meta, new, edits, basis
+
+
+def test_korea_title_correction_updates_customer_headers(scheduled_korea):
+    from keysuri_customer_delivery import build_keysuri_customer_final_subject, build_keysuri_customer_final_preheader
+    meta, new, changes, basis = scheduled_korea
+    preview = edit.prepare_copy_edit(meta["run_id"], changes, **basis)
+    updated = {**meta, **preview["header_updates"]}
+    assert build_keysuri_customer_final_subject(updated, preview["html"]) == new["customer_email_subject"]
+    assert build_keysuri_customer_final_preheader(updated, preview["html"]) == new["customer_email_preheader"]
+    assert artifacts.load_run_artifact(meta["run_id"], normalize=False) == meta
+
+
+@pytest.mark.parametrize("omit", [0, 1, 2])
+def test_incomplete_korea_title_edit_rejected(scheduled_korea, omit):
+    meta, _, changes, basis = scheduled_korea
+    del changes[omit]
+    with pytest.raises(edit.CopyEditError, match="COPY_EDIT_HEADER_CONFLICT"):
+        edit.prepare_copy_edit(meta["run_id"], changes, **basis)
+    assert artifacts.load_run_artifact(meta["run_id"], normalize=False) == meta
+
+
 @pytest.mark.parametrize("conflict", [
     {"target_date": "2001-01-01"}, {"kst_schedule_date": "2001-01-01"},
     {"scheduled_slot": "18:30"}, {"execution_class": "manual"}, {"trigger_source": "manual"},
