@@ -574,8 +574,8 @@ class KeysuriKoreaMarketRendererHelpersTests(unittest.TestCase):
         from keysuri_korea_longform_ux import build_korea_market_frame_line
 
         frame = build_korea_market_frame_line(_top_items())
-        self.assertIn("오늘 다섯 신호를 하나로 보면", frame)
-        self.assertIn("시장 구조", frame)
+        self.assertIn("개별 근거", frame)
+        self.assertNotIn("같은 방향으로 움직이는", frame)
         self.assertNotIn("엔비디아 CEO 방한, HBM4 협력 논의", frame)
         self.assertLess(len(frame), 220)
 
@@ -809,6 +809,29 @@ class KeysuriKoreaMarketContractHardeningTests(unittest.TestCase):
                 self.assertNotIn("공공·국내", text)
                 self.assertNotIn(" / ", text)
 
+    def test_combined_categories_do_not_invent_battery_or_startup(self) -> None:
+        from keysuri_korea_longform_ux import build_korea_market_frame_line, build_korea_evening_memo
+        items = [
+            {"korean_title": "원전 전력 계획 권고안 발표 예정", "primary_category": "korea_battery_energy"},
+            {"korean_title": "정보보호 기술 지정", "primary_category": "korea_policy_regulation"},
+            {"korean_title": "라인게임즈 유상증자 결의", "primary_category": "korea_startup_investment"},
+        ]
+        for value in (build_korea_market_frame_line(items), build_korea_evening_memo(items)["summary"]):
+            self.assertNotIn("배터리", value)
+            self.assertNotIn("스타트업", value)
+            self.assertIn("에너지", value)
+            self.assertIn("기업 투자", value)
+
+    def test_combined_categories_keep_supported_battery_and_startup(self) -> None:
+        from keysuri_korea_longform_ux import build_korea_evening_memo
+        items = [
+            {"korean_title": "배터리 스타트업 전력 솔루션 투자", "primary_category": "korea_battery_energy"},
+            {"korean_title": "스타트업 투자 계획", "primary_category": "korea_startup_investment"},
+        ]
+        result = build_korea_evening_memo(items)["summary"]
+        self.assertIn("배터리", result)
+        self.assertIn("스타트업 투자", result)
+
     def test_sanitize_korea_customer_prose_strips_slash_and_softens_imperatives(self) -> None:
         from keysuri_korea_longform_ux import (
             finalize_korea_visible_field,
@@ -966,7 +989,7 @@ class KeysuriKoreaMarketContractHardeningTests(unittest.TestCase):
         memo = build_korea_evening_memo(robot_items)
         self.assertNotIn("HBM·파운드리·국내 AI 투자", memo["summary"])
         self.assertNotIn("방한", memo["summary"])
-        self.assertIn("흐름을 한 번에 묶었습니다", memo["summary"])
+        self.assertIn("확인된 내용과 후속 일정", memo["summary"])
 
     def test_hold_list_never_copies_risk_judgment_verbatim(self) -> None:
         """보류할 것 entries must state what is not yet confirmed — not repeat

@@ -90,6 +90,16 @@ def _generation_instructions(program_id: str, news_scope: str, section_heading: 
         f"Do not output {cross!r} or generic TOP 5 / TOP 3 headings.",
         "top_5_news.items must contain exactly 5 items grounded in source_pack claims.",
         "Use only facts, numbers, dates, and sources present in the provided source_pack.",
+        "Preserve each source's subject, measure, scope, time and attribution. "
+        "Never change total energy demand into electricity demand, an estimated "
+        "long-term need into a committed project, a designation into certification, "
+        "or a proposed investment into a completed payment.",
+        "Keep decisions, plans, negotiations, estimates and completed events distinct "
+        "in headlines, summaries, implications, deep dives and checkpoints. "
+        "If the source does not establish completion or causality, do not imply it.",
+        "Use an industry or market theme in cross-article summaries only when the "
+        "selected articles actually support that specific theme. A broad category "
+        "label is not evidence that every industry in the label is involved.",
         "Maintain Kee-Suri premium private secretary tone; not public news anchor tone.",
         # Depth was never requested here. Measured across the real 2026-08-24..
         # 08-28 Global runs, the model's authored why_it_matters was a single

@@ -108,6 +108,15 @@ class KeysuriPromptInputComposerTests(unittest.TestCase):
         self.assertEqual(result["prompt_status"], "ready_for_generation")
         self.assertEqual(result["prompt_profile"], "keysuri_korea_tech_v1")
 
+    def test_korea_prompt_preserves_scope_and_event_stage(self) -> None:
+        result = build_keysuri_prompt_input("keysuri_korea_tech", _load_pack("keysuri_korea_sources.sample.json"))
+        instructions = " ".join(result["generation_instructions"])
+        for phrase in ("total energy demand into electricity demand",
+                       "designation into certification",
+                       "proposed investment into a completed payment",
+                       "broad category label is not evidence"):
+            self.assertIn(phrase, instructions)
+
     def test_top_5_news_has_exactly_five_items(self) -> None:
         pack = _load_pack("keysuri_global_sources.sample.json")
         result = build_keysuri_prompt_input("keysuri_global_tech", pack)
