@@ -179,16 +179,18 @@ def fetch_article_evidence(url: str) -> dict:
 
 def fetch_selected_articles(urls) -> dict:
     """Fetch a bounded batch in parallel; unresolved items remain unavailable."""
-    urls = list(dict.fromkeys(str(x) for x in urls if x))[:5]
-    pool = ThreadPoolExecutor(max_workers=max(1, len(urls)))
+    urls = list(dict.fromkeys(str(x) for x in urls if x))
+    pool = ThreadPoolExecutor(max_workers=min(5, max(1, len(urls))))
     pending = {pool.submit(fetch_article_evidence, url): url for url in urls}
     done, remaining = wait(pending, timeout=BATCH_TIMEOUT_SEC)
     out = {pending[f]: f.result() if not f.exception() else
            {"status": "UNAVAILABLE", "url": pending[f], "reason": "FETCH_FAILED"} for f in done}
     for f in remaining:
-        f.cancel()
+        cancelled = f.cancel()
+        out[pending[f]] = {"status": "UNAVAILABLE", "url": pending[f],
+                           "reason": "NOT_STARTED_DEADLINE" if cancelled else "BATCH_TIMEOUT"}
     for url in urls:
-        out.setdefault(url, {"status": "UNAVAILABLE", "url": url, "reason": "BATCH_TIMEOUT"})
+        out.setdefault(url, {"status": "UNAVAILABLE", "url": url, "reason": "FETCH_FAILED"})
     pool.shutdown(wait=False, cancel_futures=True)
     return out
 
@@ -210,10 +212,16 @@ def enrich_today_selected(runtime_input: Mapping) -> dict:
 def enrich_keysuri_selected(source_pack: dict, prompt_input: Mapping) -> int:
     """Attach article evidence only to matching selected source IDs and URLs."""
     top = prompt_input.get("top_5_news") or {}
-    selected = {str(sid) for item in top.get("items", []) if isinstance(item, Mapping)
-                for sid in (item.get("source_ids") or [])} if isinstance(top, Mapping) else set()
-    rows = [row for key in ("sources", "backfill_sources") for row in (source_pack.get(key) or [])
-            if isinstance(row, dict) and str(row.get("source_id") or "") in selected]
+    items = [item for item in top.get("items", []) if isinstance(item, Mapping)] if isinstance(top, Mapping) else []
+    # Start with one source per selected article before additional sources.
+    # This prevents a multi-source first story from starving a later story.
+    ids_by_article = [[str(sid) for sid in (item.get("source_ids") or [])] for item in items]
+    order = list(dict.fromkeys([ids[0] for ids in ids_by_article if ids] +
+                               [sid for ids in ids_by_article for sid in ids[1:]]))
+    rows_by_id = {str(row.get("source_id") or ""): row
+                  for key in ("sources", "backfill_sources") for row in (source_pack.get(key) or [])
+                  if isinstance(row, dict)}
+    rows = [rows_by_id[sid] for sid in order if sid in rows_by_id]
     evidence = fetch_selected_articles([x.get("source_url") for x in rows])
     for row in rows:
         url = row.get("source_url")

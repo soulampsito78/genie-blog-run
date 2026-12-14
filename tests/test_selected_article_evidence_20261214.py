@@ -137,3 +137,31 @@ def test_redirect_to_private_address_is_not_followed():
         ev = fetch_article_evidence(URL)
     assert ev['status'] == 'UNAVAILABLE'
     assert get.call_count == 2  # original robots and article only; never private host
+
+
+def test_more_than_five_selected_sources_are_not_silently_discarded():
+    from selected_article_evidence import fetch_selected_articles
+    urls = [f'https://news{i}.publisher.test/article' for i in range(7)]
+    def fetch(url):
+        return {'url':url, 'status':'EXTRACTED', 'text':'article'}
+    with patch('selected_article_evidence.fetch_article_evidence',side_effect=fetch):
+        result = fetch_selected_articles(urls)
+    assert set(result) == set(urls)
+    assert all(result[url]['status'] == 'EXTRACTED' for url in urls)
+
+
+def test_primary_sources_are_requested_before_secondary_sources():
+    rows = [{'source_id':x, 'source_url':f'https://{x}.publisher.test/a'} for x in ('extra','one','two')]
+    pack = {'sources':rows}
+    pi = {'top_5_news':{'items':[{'source_ids':['one','extra']},{'source_ids':['two']}]}}
+    with patch('selected_article_evidence.fetch_selected_articles',return_value={}) as fetch:
+        enrich_keysuri_selected(pack,pi)
+    assert fetch.call_args.args[0] == ['https://one.publisher.test/a','https://two.publisher.test/a','https://extra.publisher.test/a']
+
+
+def test_malformed_article_evidence_does_not_crash_or_certify():
+    from source_claim_scope import selected_source_evidence
+    original = {'source_pack':{'sources':[{'source_id':'s','article_evidence':'unexpected'}]},'top_5_news':{'items':[{'news_id':'n','source_ids':['s']}]}}
+    result = selected_source_evidence(original)[0]
+    assert result['article_evidence']['status'] == 'UNAVAILABLE'
+    assert result['evidence_scope'] == 'RSS_METADATA_ONLY'
