@@ -2994,6 +2994,9 @@ def _generate_impl(job: JobRequest) -> Dict[str, Any]:
                 raise HTTPException(status_code=422, detail={"reason": str(exc)}) from exc
         else:
             runtime_input = apply_today_genie_sent_news_dedup(runtime_input)
+            if not runtime_input.get("controlled_test_mode"):
+                from selected_article_evidence import enrich_today_selected
+                runtime_input = enrich_today_selected(runtime_input)
         runtime_input = ensure_canonical_news_identity(runtime_input)
 
     if mode == "today_genie":

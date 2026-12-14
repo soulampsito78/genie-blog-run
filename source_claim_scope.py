@@ -27,13 +27,18 @@ def selected_source_evidence(prompt_input: Mapping[str, Any]) -> list[dict[str, 
                 "source_url": source.get("source_url"),
                 "title": str(source.get("title") or "")[:1000],
                 "snippet": str(source.get("snippet") or "")[:4000],
-                "evidence_scope": "RSS_METADATA_ONLY",
+                "article_evidence": source.get("article_evidence") or {"status": "UNAVAILABLE"},
+                "evidence_scope": "ARTICLE_EXTRACT_AND_RSS" if (source.get("article_evidence") or {}).get("status") == "EXTRACTED" else "RSS_METADATA_ONLY",
             })
     return result
 
 
 def _source_text(source: Mapping[str, Any]) -> str:
-    return " ".join(str(source.get(k) or "") for k in ("title", "headline", "summary", "snippet"))
+    text = " ".join(str(source.get(k) or "") for k in ("title", "headline", "summary", "snippet"))
+    article = source.get("article_evidence")
+    if isinstance(article, Mapping) and article.get("status") == "EXTRACTED":
+        text += " " + str(article.get("text") or "")
+    return text
 
 
 def _reported_usd(source: str) -> set[Decimal]:
@@ -77,9 +82,9 @@ def inspect_source_scope(fields, *, mode: str, payload: Mapping[str, Any], sourc
             source = " ".join(_source_text(x) for x in evidence if identity and x["news_id"] == identity)
             visible = " ".join(str(item.get(k) or "") for k in
                                ("headline", "korean_title", "summary", "what_happened", "why_now", "owner_angle", "business_implication"))
-            allegation = re.search(r"밀수|불법\s*(?:반출|수출|거래)|위반\s*혐의|우회\s*의혹|smuggl|illegal\s+(?:export|shipment)", visible, re.I)
-            denial_in_source = re.search(r"\b(?:denied|denies|denial|disputed|disputes|rejected\s+the\s+allegations)\b|(?:혐의|의혹).{0,35}부인", source, re.I)
-            denial_visible = re.search(r"부인|반박|사실이\s*아니|denied|denies|disput", visible, re.I)
+            allegation = re.search(r"밀수|불법\s*(?:반출|수출|거래)|(?:반출|수출).{0,12}의혹|위반\s*혐의|우회\s*의혹|smuggl|illegal\s+(?:export|shipment)", visible, re.I)
+            denial_in_source = re.search(r"\b(?:deny|denied|denies|denial|disputed|disputes|rejected\s+the\s+allegations)\b|(?:no|not|hasn[’\'t]+)\s+.{0,35}evidence|(?:혐의|의혹).{0,35}부인", source, re.I)
+            denial_visible = re.search(r"부인|반박|사실이\s*아니|증거.{0,20}(?:없|찾지|발견하지)|deny|denied|denies|disput|no.{0,30}evidence", visible, re.I)
             if allegation and denial_in_source and not denial_visible:
                 findings.append((CLAIM_SCOPE_UNVERIFIED, f"items[{index}]",
                                  "같은 선택 기사에 있는 의혹 당사자의 부인·반론이 해당 기사 본문에 보이지 않습니다.", index))
@@ -89,10 +94,10 @@ def inspect_source_scope(fields, *, mode: str, payload: Mapping[str, Any], sourc
                        (r"nvidia|엔비디아", "엔비디아"))
             for party_pattern, label in parties:
                 denied_source = any(re.search(party_pattern, part, re.I) and
-                                    re.search(r"denied|denies|disput|부인|반박", part, re.I)
+                                    re.search(r"deny|denied|denies|disput|부인|반박|(?:no|not|hasn[’\'t]+).{0,35}evidence|증거.{0,20}(?:없|찾지|발견하지)", part, re.I)
                                     for part in re.split(r"[.!?。]|\n", source))
                 denied_visible = any(re.search(party_pattern, part, re.I) and
-                                     re.search(r"denied|denies|disput|부인|반박", part, re.I)
+                                     re.search(r"deny|denied|denies|disput|부인|반박|(?:no|not|hasn[’\'t]+).{0,35}evidence|증거.{0,20}(?:없|찾지|발견하지)", part, re.I)
                                      for part in re.split(r"[.!?。]|\n", visible))
                 if allegation and denied_source and not denied_visible:
                     findings.append((CLAIM_SCOPE_UNVERIFIED, f"items[{index}]",

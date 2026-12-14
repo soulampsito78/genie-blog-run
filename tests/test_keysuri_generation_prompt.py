@@ -273,7 +273,7 @@ class KeysuriGenerationPromptContractTests(unittest.TestCase):
         digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         self.assertEqual(
             digest,
-            "d077cdccaa0d4ba6232d7b13a9928fbb4e46e7071b89a77da611458ed29c4308",
+            "3e161aca413a94aef8aa7efb8d17e3ad1511f8c2f3169435e9d2d1f46c4d5637",
         )
         self.assertNotIn("GLOBAL NATURAL KOREAN EDITING", prompt)
 
