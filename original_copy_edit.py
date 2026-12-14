@@ -80,13 +80,40 @@ def _put_revision_once(run_id, revision_id, text):
                 raise CopyEditError("COPY_REVISION_COLLISION")
 
 
+def _copy_publication_day(meta):
+    """Resolve a natural KeeSuri day without trusting a mismatched run/slot."""
+    from natural_run_incident_store import NATURAL_SLOTS
+    from today_genie_execution_identity import EXECUTION_CLASS_NATURAL_SCHEDULED
+    mode = str(meta.get("mode") or "")
+    target = str(meta.get("target_date") or "")
+    scheduled = str(meta.get("kst_schedule_date") or "")
+    if target:
+        if scheduled and target != scheduled:
+            raise CopyEditError("COPY_EDIT_PUBLICATION_DATE_CONFLICT")
+        return target
+    run_id = str(meta.get("run_id") or "")
+    from admin_store import validate_run_id
+    if (mode not in {"keysuri_global_tech", "keysuri_korea_tech"}
+            or not validate_run_id(run_id)
+            or meta.get("execution_class") != EXECUTION_CLASS_NATURAL_SCHEDULED
+            or meta.get("trigger_source") != "scheduled_service_full_run"
+            or meta.get("scheduled_slot") != NATURAL_SLOTS.get(mode)
+            or meta.get("parent_run_id") or meta.get("admin_reissue")
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", scheduled)
+            or not run_id.startswith(scheduled.replace("-", "") + "_")
+            or run_id[16:-9] != mode):
+        raise CopyEditError("COPY_EDIT_OUTSIDE_CURRENT_PUBLICATION_DATE")
+    return scheduled
+
+
 def _eligible(meta, *, now):
     import admin_store as store
     from delegated_delivery_safety import PRODUCTS, _digest as publication_digest
     import admin_safety_store as safety
     if meta.get("mode") not in {"today_genie", "keysuri_global_tech", "keysuri_korea_tech"}:
         raise CopyEditError("COPY_EDIT_UNSUPPORTED_PRODUCT")
-    if meta.get("target_date") != now.astimezone(ZoneInfo("Asia/Seoul")).date().isoformat():
+    day = _copy_publication_day(meta)
+    if day != now.astimezone(ZoneInfo("Asia/Seoul")).date().isoformat():
         raise CopyEditError("COPY_EDIT_OUTSIDE_CURRENT_PUBLICATION_DATE")
     if meta.get("owner_review_status") not in {"pending_review", "reopened"}:
         raise CopyEditError("COPY_EDIT_OWNER_STATE_CONFLICT")
@@ -99,7 +126,7 @@ def _eligible(meta, *, now):
         raise CopyEditError("COPY_EDIT_NOT_CURRENT_LEAF")
     if store.superseded_child_check(meta)[0]:
         raise CopyEditError("COPY_EDIT_LINEAGE_RECONCILIATION_REQUIRED")
-    attempt = "publication_" + publication_digest([PRODUCTS[meta["mode"]], meta["target_date"]])
+    attempt = "publication_" + publication_digest([PRODUCTS[meta["mode"]], day])
     for path in (f"publication_attempts/{attempt}.json", f"publication_outcomes/{attempt}.json"):
         if safety._read_json(path) is not None:
             raise CopyEditError("COPY_EDIT_PUBLICATION_ALREADY_ATTEMPTED")
@@ -136,6 +163,60 @@ def editable_segments(saved_html):
     return tokens, result
 
 
+def _global_copy_headers(meta, fields, replacements):
+    """Only project a title edit if TOP1 and both owner HTML fields agree."""
+    if meta.get("mode") != "keysuri_global_tech" or meta.get("subject_source") != "generated_top_signal_headline":
+        return {}
+    from keysuri_email_identity import build_keysuri_subject_artifact_fields
+    from keysuri_quality_adjudication import _review_subject
+
+    def headers(headline):
+        return build_keysuri_subject_artifact_fields(
+            meta["mode"], generated_briefing={"top_5_news": {"items": [{"korean_title": headline}]}},
+            run_id=meta["run_id"], trigger_source=meta.get("trigger_source", ""), include_customer=True)
+
+    core = meta.get("subject_top_headline")
+    if not core:
+        return {}
+    old = headers(core)
+    titles = [f for f in fields if f["text"].startswith("1. " + core)]
+    subjects = [f for f in fields if f["text"] == old["owner_email_subject"]]
+    previews = [f for f in fields if f["text"] == old["owner_email_preheader"]]
+    if not any(f["field_id"] in replacements for f in titles + subjects + previews):
+        return {}
+    if (len(titles) != 1 or not subjects or not previews
+            or not all(meta.get(k) for k in ("owner_email_subject", "email_subject", "editorial_subject"))):
+        raise CopyEditError("COPY_EDIT_HEADER_CONFLICT")
+    def after(field):
+        return replacements.get(field["field_id"], field["text"])
+
+    title = after(titles[0])
+    if not re.fullmatch(r"1\. [^\x00-\x1f\x7f<>]+", title):
+        raise CopyEditError("COPY_EDIT_HEADER_CONFLICT")
+    new = headers(title[3:])
+    if (new["subject_source"] != "generated_top_signal_headline"
+            or any(after(f) != new["owner_email_subject"] for f in subjects)
+            or any(after(f) != new["owner_email_preheader"] for f in previews)):
+        raise CopyEditError("COPY_EDIT_HEADER_CONFLICT")
+    if new["subject_top_headline"] == core:
+        return {}
+    # Preserve the operator warning on the review subject only.
+    warned = meta.get("owner_email_subject") == _review_subject(old["owner_email_subject"])
+    for data in (old, new):
+        data["candidate_email_subject"] = data["owner_email_subject"]
+        if warned:
+            data["owner_email_subject"] = _review_subject(data["candidate_email_subject"])
+    updates = {}
+    for key in ("subject_top_headline", "email_subject", "editorial_subject", "owner_email_subject",
+                "candidate_email_subject", "email_preheader", "owner_email_preheader",
+                "customer_email_subject", "customer_email_preheader"):
+        if meta.get(key):
+            if meta[key] != old[key]:
+                raise CopyEditError("COPY_EDIT_HEADER_CONFLICT")
+            updates[key] = new[key]
+    return updates
+
+
 def prepare_copy_edit(run_id, changes, *, expected_html_sha256, expected_meta_sha256, now=None):
     import admin_store as store
     now = now or datetime.now(ZoneInfo("Asia/Seoul"))
@@ -170,6 +251,7 @@ def prepare_copy_edit(run_id, changes, *, expected_html_sha256, expected_meta_sh
                        "after_sha256": sha256(replacement.encode()).hexdigest()})
     if not actual:
         raise CopyEditError("COPY_EDIT_NO_CHANGE")
+    headers = _global_copy_headers(meta, fields, {c["field_id"]: c["replacement"] for c in changes})
     edited = "".join(tokens)
     if len(edited.encode()) > store.ADMIN_EMAIL_HTML_MAX_BYTES:
         raise CopyEditError("COPY_REVISION_SIZE_INVALID")
@@ -177,7 +259,7 @@ def prepare_copy_edit(run_id, changes, *, expected_html_sha256, expected_meta_sh
                            "base_meta": expected_meta_sha256, "new_html": sha256(edited.encode()).hexdigest()})
     return {"run_id": run_id, "revision_id": revision_id, "request_sha256": _digest(changes), "before_html_sha256": expected_html_sha256,
             "before_meta_sha256": expected_meta_sha256, "html_sha256": sha256(edited.encode()).hexdigest(),
-            "html": edited, "before_html": old, "meta": meta, "changes": actual}
+            "html": edited, "before_html": old, "meta": meta, "changes": actual, "header_updates": headers}
 
 
 def _commit_pointer(prepared, revision):
@@ -188,6 +270,11 @@ def _commit_pointer(prepared, revision):
         if _digest(meta) != prepared["before_meta_sha256"]:
             raise CopyEditError("COPY_EDIT_BASE_CHANGED")
         changed = {**meta, "original_copy_revision": revision, "copy_review_required": True}
+        # Only a fully bound, same-day natural slot can supply an absent target.
+        if not meta.get("target_date"):
+            changed["target_date"] = _copy_publication_day(meta)
+        if prepared["header_updates"]:
+            changed.update(prepared["header_updates"])
         changed["original_copy_revision"]["prior_review_projection"] = {
             key: meta[key] for key in ("delegated_review_id", "delegated_review_status", "delegated_candidate_sha256", "approval_source")
             if key in meta}
@@ -235,7 +322,12 @@ def prepare_corrected_owner_review(saved_html, meta):
         subject = meta.get("email_subject") or "키수리 문구 교정 검수본"
     if not parts:
         raise CopyEditError("COPY_EDIT_EXISTING_IMAGES_UNAVAILABLE")
-    return {"subject": "[운영자 검토] " + subject, "inline_jpeg_parts": list(parts)}
+    owner_subject = "[운영자 검토] " + subject
+    if meta.get("mode") == "keysuri_global_tech":
+        from keysuri_quality_adjudication import _review_subject
+        if meta.get("owner_email_subject") == _review_subject(owner_subject):
+            owner_subject = meta["owner_email_subject"]
+    return {"subject": owner_subject, "inline_jpeg_parts": list(parts)}
 
 
 def send_corrected_owner_review(saved_html, meta, *, prepared=None):
@@ -261,7 +353,7 @@ def apply_copy_edit(run_id, changes, *, expected_html_sha256, expected_meta_sha2
         raise CopyEditError("COPY_EDIT_RUN_NOT_FOUND")
     if actual_actor not in {"ADMIN_SESSION", "CODEX"}:
         raise CopyEditError("COPY_EDIT_ACTOR_INVALID")
-    with publication_content_guard(meta.get("mode"), meta.get("target_date"),
+    with publication_content_guard(meta.get("mode"), _copy_publication_day(meta),
                                    run_id=run_id, action="original_copy_edit"):
         # A repeated browser POST must never resend the owner message.
         current = store.load_run_artifact(run_id, normalize=False)
@@ -276,6 +368,9 @@ def apply_copy_edit(run_id, changes, *, expected_html_sha256, expected_meta_sha2
         revision = {k: prepared[k] for k in ("revision_id", "request_sha256", "before_html_sha256", "before_meta_sha256", "html_sha256", "changes")}
         revision.update(actual_actor=actual_actor, edited_at=now.isoformat(), model_calls=0, image_calls=0,
                         producer_qa_is_pre_edit=True, owner_mail_state="PENDING")
+        if prepared["header_updates"]:
+            revision["prior_headers"] = {k: prepared["meta"][k] for k in prepared["header_updates"]}
+            revision["headers_sha256"] = _digest(prepared["header_updates"])
         # Store both immutable preimage and result before the one atomic pointer.
         _put_revision_once(run_id, prepared["before_html_sha256"], prepared["before_html"])
         _put_revision_once(run_id, identity, prepared["html"])
@@ -349,7 +444,7 @@ def resume_copy_owner_review(run_id, revision_id, *, now=None):
     meta = store.load_run_artifact(run_id, normalize=False)
     if not meta:
         raise CopyEditError("COPY_EDIT_RUN_NOT_FOUND")
-    with publication_content_guard(meta.get("mode"), meta.get("target_date"), run_id=run_id,
+    with publication_content_guard(meta.get("mode"), _copy_publication_day(meta), run_id=run_id,
                                    action="resume_original_copy_owner_review"):
         meta = store.load_run_artifact(run_id, normalize=False)
         _eligible(meta, now=now)
