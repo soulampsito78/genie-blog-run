@@ -273,7 +273,7 @@ class KeysuriGenerationPromptContractTests(unittest.TestCase):
         digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         self.assertEqual(
             digest,
-            "6a3bd999210f833f67034ac27583c1a583d4cb9988d86e0f3d43bf463c8acec0",
+            "d077cdccaa0d4ba6232d7b13a9928fbb4e46e7071b89a77da611458ed29c4308",
         )
         self.assertNotIn("GLOBAL NATURAL KOREAN EDITING", prompt)
 
@@ -381,7 +381,17 @@ class KeysuriGenerationPromptContractTests(unittest.TestCase):
     def test_korea_prompt_deep_dive_forbids_top5_recap(self) -> None:
         prompt = build_keysuri_generation_prompt(_korea_prompt())
         self.assertIn("KOREA DEEP DIVE MUST NOT RECAP TOP5", prompt)
-        self.assertIn("ONE market-structure judgment frame", prompt)
+        self.assertIn("shared market-structure judgment is optional", prompt)
+        self.assertNotIn("must propose ONE market-structure judgment frame", prompt)
+
+    def test_generation_instructions_reach_full_and_compact_prompts(self) -> None:
+        prompt_input = _korea_prompt()
+        marker = "Preserve the source measure, attribution and event stage."
+        prompt_input["generation_instructions"] = [marker]
+        for result in (build_keysuri_generation_prompt(prompt_input),
+                       build_keysuri_generation_prompt_compact(prompt_input)):
+            self.assertIn(marker, result)
+            self.assertNotIn("must bridge to at least 3", result)
 
     def test_korea_prompt_risk_requires_hold_criteria(self) -> None:
         prompt = build_keysuri_generation_prompt(_korea_prompt())

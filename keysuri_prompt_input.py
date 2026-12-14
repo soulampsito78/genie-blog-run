@@ -108,8 +108,9 @@ def _generation_instructions(program_id: str, news_scope: str, section_heading: 
         # the downstream gate and on the padding that satisfied it, never on the
         # request. Ask for the depth the product needs, from the one writer that
         # can supply it about this article.
-        "Write summary in 2-3 sentences, why_it_matters in 2-3 sentences, and "
-        "business_implication in 2-3 sentences, for every one of the 5 items.",
+        "Write concise summaries, relevance and business implications for all 5 items. "
+        "Use 2-3 sentences only when the source supports that detail; otherwise "
+        "state uncertainty without padding or inventing consequences.",
         "Every sentence must say something that is true of this article and not "
         "of the other four. Do not restate the headline, and do not write a "
         "sentence that would remain correct if this item were swapped for "
