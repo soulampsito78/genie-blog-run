@@ -326,3 +326,114 @@ def test_admin_entry_requires_auth_csrf_and_saves_literal_copy_only(setup, monke
     assert applied.status_code == 303 and "copy_edit=saved" in applied.headers["location"]
     assert "트럼프 전 대통령" not in artifacts.load_run_email_html(run)
     sender.assert_called_once()
+
+
+@pytest.fixture
+def scheduled_global(setup):
+    now = datetime.now(ZoneInfo("Asia/Seoul"))
+    run = now.strftime("%Y%m%d_113001_keysuri_global_tech_") + "abc12345"
+    from keysuri_email_identity import build_keysuri_subject_artifact_fields
+    from keysuri_quality_adjudication import _review_subject
+
+    def headers(title):
+        return build_keysuri_subject_artifact_fields(
+            "keysuri_global_tech", run_id=run, trigger_source="scheduled_service_full_run",
+            generated_briefing={"top_5_news": {"items": [{"korean_title": title}]}},
+            include_customer=True)
+
+    old = headers("예시 기업, 서비스 출시")
+    new = headers("예시 기업, 서비스 출시 계획 발표")
+    meta = {**old, "mode": "keysuri_global_tech", "run_id": run,
+            "candidate_email_subject": old["owner_email_subject"],
+            "owner_email_subject": _review_subject(old["owner_email_subject"]),
+            "scheduled_slot": "12:30", "execution_class": "natural_scheduled",
+            "kst_schedule_date": now.date().isoformat(), "trigger_source": "scheduled_service_full_run",
+            "owner_review_status": "pending_review", "customer_delivery_status": "not_sent"}
+    def rows(data):
+        return [data["owner_email_subject"], data["owner_email_preheader"],
+                "1. " + data["subject_top_headline"]]
+    html = "".join(f"<p>{v}</p>" for v in rows(old)) + '<img src="cid:keep"><p>다음 소식</p>'
+    artifacts.artifact_email_path(run).write_bytes(html.encode())
+    artifacts.artifact_json_path(run).write_text(json.dumps(meta), encoding="utf-8")
+    edits = [{"field_id": f["field_id"], "before_sha256": f["text_sha256"], "replacement": value}
+             for f, value in zip(edit.editable_segments(html)[1], rows(new))]
+    basis = {"expected_html_sha256": sha256(html.encode()).hexdigest(), "expected_meta_sha256": edit._digest(meta)}
+    return meta, new, edits, basis, setup[2]
+
+
+def test_scheduled_copy_persists_headers_and_date_together(scheduled_global):
+    from keysuri_customer_delivery import build_keysuri_customer_final_subject, build_keysuri_customer_final_preheader
+    old, new, changes, basis, sender = scheduled_global
+    run = old["run_id"]
+    preview = edit.prepare_copy_edit(run, changes, **basis)
+    assert artifacts.load_run_artifact(run, normalize=False) == old
+    edit.apply_copy_edit(run, changes, actual_actor="CODEX", **basis)
+    saved = artifacts.load_run_artifact(run, normalize=False)
+    body = artifacts.load_run_email_html(run)
+    assert body == preview["html"] and 'cid:keep' in body and "다음 소식" in body
+    assert saved["target_date"] == old["kst_schedule_date"]
+    assert [f["text"] for f in edit.editable_segments(body)[1]][:3] == [c["replacement"] for c in changes]
+    assert saved["owner_email_subject"] == "[운영자 검토][주의] " + new["editorial_subject"]
+    assert saved["candidate_email_subject"] == new["owner_email_subject"]
+    assert build_keysuri_customer_final_subject(saved, body) == new["customer_email_subject"]
+    assert build_keysuri_customer_final_preheader(saved, body) == new["customer_email_preheader"]
+    rev = saved["original_copy_revision"]
+    assert rev["prior_headers"]["owner_email_subject"] == old["owner_email_subject"]
+    assert rev["headers_sha256"] == edit._digest({k: saved[k] for k in rev["prior_headers"]})
+    assert rev["actual_actor"] == "CODEX" and saved["customer_delivery_status"] == "not_sent"
+    with pytest.raises(GateError, match="AUTOMATIC_QA_STALE_AFTER_COPY_EDIT"):
+        validate_automatic_qa_producer(saved)
+    assert edit.apply_copy_edit(run, changes, actual_actor="CODEX", **basis)["already_applied"]
+    sender.assert_called_once()
+
+
+@pytest.mark.parametrize("omit", [0, 1, 2])
+def test_incomplete_global_title_edit_rejected_before_persistence(scheduled_global, omit):
+    meta, _, changes, basis, sender = scheduled_global
+    del changes[omit]
+    with pytest.raises(edit.CopyEditError, match="COPY_EDIT_HEADER_CONFLICT"):
+        edit.prepare_copy_edit(meta["run_id"], changes, **basis)
+    assert artifacts.load_run_artifact(meta["run_id"], normalize=False) == meta
+    sender.assert_not_called()
+
+
+@pytest.mark.parametrize("conflict", [
+    {"target_date": "2001-01-01"}, {"kst_schedule_date": "2001-01-01"},
+    {"scheduled_slot": "18:30"}, {"execution_class": "manual"}, {"trigger_source": "manual"},
+    {"parent_run_id": "has-parent"}, {"admin_reissue": True}, {"mode": "keysuri_korea_tech"},
+])
+def test_scheduled_copy_rejects_conflicting_identity(scheduled_global, conflict):
+    meta = scheduled_global[0]
+    with pytest.raises(edit.CopyEditError):
+        edit._eligible({**meta, **conflict}, now=datetime.now(ZoneInfo("Asia/Seoul")))
+
+
+@pytest.mark.parametrize("ledger", ["publication_attempts", "publication_outcomes"])
+def test_scheduled_copy_preserves_existing_publication_guards(scheduled_global, ledger):
+    from delegated_delivery_safety import PRODUCTS, _digest
+    meta, _, changes, basis, sender = scheduled_global
+    key = "publication_" + _digest([PRODUCTS[meta["mode"]], meta["kst_schedule_date"]])
+    safety._create_json_once(f"{ledger}/{key}.json", {"status": "UNKNOWN"})
+    with pytest.raises(edit.CopyEditError, match="COPY_EDIT_PUBLICATION_ALREADY_ATTEMPTED"):
+        edit.apply_copy_edit(meta["run_id"], changes, **basis)
+    sender.assert_not_called()
+
+
+def test_scheduled_copy_and_owner_delivery_use_same_slot_lock(scheduled_global):
+    import publication_content_guard as guard
+    meta = scheduled_global[0]
+    key = guard._key(meta["mode"], meta["kst_schedule_date"])
+    safety._create_json_once(key, {"operation_id": "fixture", "state": "RUNNING"})
+    @guard.serialize_owner_submission
+    def guarded(run_id):
+        pytest.fail("A pending copy already holds this publication slot")
+    assert guarded(meta["run_id"]) == (None, "PUBLICATION_CONTENT_OPERATION_RUNNING_OR_UNKNOWN")
+
+
+def test_natural_korea_uses_own_slot_only(scheduled_global):
+    meta = scheduled_global[0]
+    run = meta["run_id"].replace("113001_keysuri_global", "173002_keysuri_korea")
+    korea = {**meta, "mode": "keysuri_korea_tech", "run_id": run, "scheduled_slot": "18:30"}
+    assert edit._copy_publication_day(korea) == meta["kst_schedule_date"]
+    with pytest.raises(edit.CopyEditError):
+        edit._copy_publication_day({**korea, "scheduled_slot": "12:30"})

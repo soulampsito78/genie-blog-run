@@ -102,10 +102,19 @@ def serialize_owner_submission(function):
     def wrapped(run_id, *args, **kwargs):
         from admin_store import load_run_artifact
         meta = load_run_artifact(run_id)
-        if not meta or not meta.get("target_date"):
+        if not meta:
+            return function(run_id, *args, **kwargs)
+        day = meta.get("target_date")
+        if not day and meta.get("mode") in {"keysuri_global_tech", "keysuri_korea_tech"} and meta.get("kst_schedule_date"):
+            from original_copy_edit import _copy_publication_day, CopyEditError
+            try:
+                day = _copy_publication_day(meta)
+            except CopyEditError as exc:
+                return None, str(exc)
+        if not day:
             return function(run_id, *args, **kwargs)
         try:
-            with publication_content_guard(meta.get("mode"), meta["target_date"],
+            with publication_content_guard(meta.get("mode"), day,
                                            run_id=run_id, action="owner_customer_submit"):
                 return function(run_id, *args, **kwargs)
         except ContentMutationBusy as exc:
