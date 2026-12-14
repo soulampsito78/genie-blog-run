@@ -3372,12 +3372,17 @@ def run_keysuri_live_source_smoke(
     prompt_input = build_keysuri_prompt_input(
         program_id, source_pack, trigger_source=trigger_source
     )
-    if frozen_path is None and _preserve_selected_rss_evidence(source_pack, prompt_input, fetched):
-        prompt_input["source_pack"] = source_pack
-        pack_path.write_text(
-            json.dumps(source_pack, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+    if frozen_path is None:
+        changed = _preserve_selected_rss_evidence(source_pack, prompt_input, fetched)
+        if use_gemini and prompt_input.get("prompt_status") == "ready_for_generation":
+            from selected_article_evidence import enrich_keysuri_selected
+            changed += enrich_keysuri_selected(source_pack, prompt_input)
+        if changed:
+            prompt_input["source_pack"] = source_pack
+            pack_path.write_text(
+                json.dumps(source_pack, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
 
     if prompt_input.get("prompt_status") != "ready_for_generation":
         funnel = prompt_input.get("candidate_funnel_summary")
