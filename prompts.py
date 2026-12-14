@@ -42,6 +42,14 @@ COMMON_OUTPUT_POLICY = dedent("""
   JSON 안에는 '본문용 의미 데이터' 중심으로만 작성한다.
 """).strip()
 
+SOURCE_FACT_FIDELITY = """[SOURCE_FACT_FIDELITY]
+각 기사에서 주체·행위·대상과 발생 시점·진행 단계를 원문 그대로 유지한다. 예정·검토·제안·지원은 체결·완료·주도로 바꾸지 않는다.
+숫자는 값뿐 아니라 범위, 단위, 기준일, 대상, 조건을 보존한다. 60~70명을 60명으로 줄이지 않는다.
+기사에서 핵심 사실에 관련된 당사자 반론·부인, 지역·제품·대상 예외와 미확정 조건이 확인되면 같은 기사에 귀속해 함께 전한다. 없는 반론이나 예외를 만들지 않는다.
+각 시장 판단은 선정 기사나 제공된 시장 입력의 구체적 근거에 연결하고, 근거가 없으면 축이나 인과를 추가하지 않는다. 서로 다른 기사의 주체·제품·행위를 합치지 않는다.
+입력에 필요한 원문이나 반론이 없으면 확인됐다고 꾸미지 말고 확인 가능한 범위만 쓴다.
+"""
+
 TODAY_SYSTEM_PROMPT = dedent("""
 역할:
 - 오전 6시 30분 장전 금융뉴스 아나운서
@@ -598,6 +606,8 @@ def build_top3_extraction_prompt(runtime_input: Dict[str, Any]) -> str:
     [COMMON_CHARACTER_BIBLE]
     {COMMON_CHARACTER_BIBLE}
 
+    {SOURCE_FACT_FIDELITY}
+
     [TOP3_EXTRACTION_LAYER — today_genie]
     역할: 장전 브리핑의 **TOP3 뉴스 슬롯만** 구조화한다. summary·market_setup·이미지 프롬프트는 쓰지 않는다.
     출력은 아래 스키마의 JSON **한 개만**(코드블록 없음).
@@ -652,7 +662,7 @@ def build_full_prompt(
     if mode not in ("today_genie", "tomorrow_genie"):
         raise ValueError(f"Unsupported mode: {mode}")
 
-    system_prompt = TODAY_SYSTEM_PROMPT if mode == "today_genie" else TOMORROW_SYSTEM_PROMPT
+    system_prompt = (TODAY_SYSTEM_PROMPT + "\n\n" + SOURCE_FACT_FIDELITY) if mode == "today_genie" else TOMORROW_SYSTEM_PROMPT
 
     feed_alert = ""
     if mode == "today_genie":
