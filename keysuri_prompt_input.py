@@ -100,6 +100,15 @@ def _generation_instructions(program_id: str, news_scope: str, section_heading: 
         "Use an industry or market theme in cross-article summaries only when the "
         "selected articles actually support that specific theme. A broad category "
         "label is not evidence that every industry in the label is involved.",
+        "Preserve each article's actor, action, object and event stage in every surface; "
+        "a planned signature, consideration or investigative support is not a completed deal or leading role.",
+        "Retain source-supported material denials, disputed allegations, regional exceptions, "
+        "availability stages and unresolved conditions in the same relevant article; "
+        "do not invent a denial or exception if the input does not supply it.",
+        "Preserve numeric ranges, units, dates, subjects and conditions together: "
+        "60-70 people is not 60 people, and long-term energy demand is not electricity demand.",
+        "Every market-judgment axis must be supported by a selected article; "
+        "do not attribute one article's product or actions to another company.",
         "Maintain Kee-Suri premium private secretary tone; not public news anchor tone.",
         # Depth was never requested here. Measured across the real 2026-08-24..
         # 08-28 Global runs, the model's authored why_it_matters was a single

@@ -66,6 +66,54 @@ def inspect_source_scope(fields, *, mode: str, payload: Mapping[str, Any], sourc
     claims = pack.get("claims", []) if isinstance(pack, Mapping) else []
     today_sources = source_input.get("top_market_news") or []
     findings = []
+    # Compare only the same selected article. An absent source caveat is not
+    # evidence that the full article has no caveat, and unrelated cards cannot
+    # supply a denial or resolve a claim.
+    if mode == "keysuri_global_tech":
+        for index, item in enumerate(items, start=1):
+            if not isinstance(item, Mapping):
+                continue
+            identity = item.get("news_id")
+            source = " ".join(_source_text(x) for x in evidence if identity and x["news_id"] == identity)
+            visible = " ".join(str(item.get(k) or "") for k in
+                               ("headline", "korean_title", "summary", "what_happened", "why_now", "owner_angle", "business_implication"))
+            allegation = re.search(r"밀수|불법\s*(?:반출|수출|거래)|위반\s*혐의|우회\s*의혹|smuggl|illegal\s+(?:export|shipment)", visible, re.I)
+            denial_in_source = re.search(r"\b(?:denied|denies|denial|disputed|disputes|rejected\s+the\s+allegations)\b|(?:혐의|의혹).{0,35}부인", source, re.I)
+            denial_visible = re.search(r"부인|반박|사실이\s*아니|denied|denies|disput", visible, re.I)
+            if allegation and denial_in_source and not denial_visible:
+                findings.append((CLAIM_SCOPE_UNVERIFIED, f"items[{index}]",
+                                 "같은 선택 기사에 있는 의혹 당사자의 부인·반론이 해당 기사 본문에 보이지 않습니다.", index))
+            # Keep each named party's denial separate when the same source
+            # explicitly associates that party with a denial in one sentence.
+            parties = ((r"meg[aa]speed|메가스피드", "메가스피드"),
+                       (r"nvidia|엔비디아", "엔비디아"))
+            for party_pattern, label in parties:
+                denied_source = any(re.search(party_pattern, part, re.I) and
+                                    re.search(r"denied|denies|disput|부인|반박", part, re.I)
+                                    for part in re.split(r"[.!?。]|\n", source))
+                denied_visible = any(re.search(party_pattern, part, re.I) and
+                                     re.search(r"denied|denies|disput|부인|반박", part, re.I)
+                                     for part in re.split(r"[.!?。]|\n", visible))
+                if allegation and denied_source and not denied_visible:
+                    findings.append((CLAIM_SCOPE_UNVERIFIED, f"items[{index}]",
+                                     f"같은 출처에 명시된 {label}의 반론이 해당 기사에 보이지 않습니다.", index))
+            # Flag a blanket removal only when the bound source explicitly
+            # names exceptions. A regional limitation is not global removal.
+            regions = ((r"europe|유럽", "유럽"), (r"brazil|브라질", "브라질"),
+                       (r"turkey|türkiye|turkiye|튀르키예|터키", "튀르키예"))
+            if re.search(r"except|exclud|unaffected|예외|제외", source, re.I) and re.search(r"전\s*세계|모든\s*지역|전면", visible):
+                if any(re.search(pattern, source, re.I) and not re.search(pattern, visible, re.I)
+                       for pattern, _ in regions):
+                    findings.append((CLAIM_SCOPE_UNVERIFIED, f"items[{index}]",
+                                     "출처에 지역 예외가 있는데 전 지역에 적용되는 표현으로 보입니다.", index))
+            # Do not round an explicit human-count range to a single bound.
+            for match in re.finditer(r"(?<!\d)(\d+)\s*(?:-|–|~|to)\s*(\d+)\s*(?:people|persons|workers|staff|명)", source, re.I):
+                lower, upper = match.group(1), match.group(2)
+                narrowed = re.search(r"(?<!\d)" + re.escape(lower) + r"\s*명", visible)
+                retained = re.search(r"(?<!\d)" + re.escape(lower) + r"\s*(?:-|–|~|부터)\s*" + re.escape(upper) + r"\s*명", visible)
+                if narrowed and not retained:
+                    findings.append((CLAIM_SCOPE_UNVERIFIED, f"items[{index}]",
+                                     "출처의 인원 범위가 단일 수치로 축소됐는지 확인해야 합니다.", index))
     for field in fields:
         if mode == "today_genie":
             # "Washington" or "the president" in the headline is not a
@@ -87,6 +135,22 @@ def inspect_source_scope(fields, *, mode: str, payload: Mapping[str, Any], sourc
                 if not explicit:
                     findings.append((EVENT_DESTINATION_UNVERIFIED, field.path,
                                      "기업 CEO의 복귀 목적지를 정부 기관으로 바꿀 입력 근거가 없습니다.", field.card_index))
+            if 0 < field.card_index <= len(cards := (payload.get("key_watchpoints") or [])):
+                card = cards[field.card_index - 1]
+                if isinstance(card, Mapping):
+                    from today_genie_top3_assembly import canonical_news_id
+                    identity = card.get("news_id")
+                    matches = [x for x in today_sources if isinstance(x, Mapping) and identity
+                               and canonical_news_id(dict(x)) == identity]
+                    source = _source_text(matches[0]) if len(matches) == 1 else ""
+                    scheduled = re.search(r"expected\s+to\s+sign|scheduled\s+to\s+sign|서명\s*예정", source, re.I)
+                    confirmed = re.search(r"(?:has|have|had)\s+signed|agreement\s+(?:was\s+)?signed|서명(?:했|했다|완료)", source, re.I)
+                    # An explicit planned/uncertain phrase is not a completed deal.
+                    for clause in re.split(r"[.!?。]|\n", field.text):
+                        if scheduled and not confirmed and re.search(r"(?:협정|합의|협약).{0,18}(?:체결|서명(?:했|했다|완료))", clause):
+                            if not re.search(r"예정|계획|전망|예상|미확인|여부|않았|아니|앞두|할\s*것", clause):
+                                findings.append((CLAIM_SCOPE_UNVERIFIED, field.path,
+                                                 "서명 예정인 선택 기사가 체결 완료로 표시돼 원문 대조가 필요합니다.", field.card_index))
             continue
         if mode not in {"keysuri_global_tech", "keysuri_korea_tech"}:
             continue
