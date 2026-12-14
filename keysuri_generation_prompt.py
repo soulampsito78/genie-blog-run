@@ -1690,7 +1690,7 @@ def build_keysuri_generation_prompt(prompt_input: dict) -> str:
         "- detail_insufficient: true if RSS/summary too thin; when true, state uncertainty and do NOT invent facts.",
         "",
         "DEEP_DIVE (required — premium private briefing, not recap)",
-        "- deep_dive.body: 5-8+ Korean sentences connecting selected news into a pattern.",
+        "- deep_dive.body: Korean analysis grounded in selected news; connect items only where a shared pattern is supported.",
         "- deep_dive.confirmed_facts: array of confirmed fact strings from sources.",
         "- deep_dive.key_implications: mandatory non-empty array of 2-3 complete Korean implication sentences; never [], null, a string, or omitted.",
         "- deep_dive.key_implications must not expose internal scoring/evaluation language such as 총점, 점수, 스코어, score, or scoring.",
@@ -1747,13 +1747,12 @@ def build_keysuri_generation_prompt(prompt_input: dict) -> str:
                 "- Use Korea angle terms naturally when relevant: 국내 적용, 내일 영향, 한국 기업, 정책, 공급망, 투자, 도입 일정.",
                 "- Deep-dive subframe: 한국 기업·정책으로 읽으면.",
                 "- Deep-dive must use five Korea contract blocks in order: 글로벌 영향, 국내 산업 영향, 기회 요인, 위험 요인, 키수리 판단.",
-                "- 글로벌 영향 must synthesize global AI/infra/platform/robotics/semiconductor pressure into Korean companies, startups, supply chains, policy, and capital markets — not recap domestic TOP5 headlines.",
-                "- 국내 산업 영향 must synthesize Korea TOP5 into industry impact — no glued headline fragments.",
+                "- 글로벌 영향 and 국내 산업 영향 must use only effects supported by the selected sources. If no effect is established, state that it remains unconfirmed.",
                 "- 위험 요인 must be declarative risk statements; do not use question-style bullets (무엇인가?, 얼마나?, 이어질 것인가?).",
                 "- 키수리 판단 body must not repeat the label prefix '키수리 판단:'.",
                 "- Every TOP5 field must end with complete Korean sentences; never truncate mid-word (e.g. 조명합, 수립에, 창구입니).",
                 "- FORBIDDEN deep-dive block labels: 오늘의 핵심 흐름, 국내 적용, 내일 볼 지점, 아직 불확실한 점.",
-                "- one_line_checkpoint: one Korea-market observation synthesizing global+domestic TOP5 — not a single-item recap or '내일 영향' cue.",
+                "- one_line_checkpoint: one source-supported Korea-market observation or confirmation point.",
                 "- Closing frame: 오늘의 정리와 퇴근 전 메모.",
                 "- FORBIDDEN Korea briefing labels/phrases: 글로벌 원인, 한국 도착 전 압력, 다음 48시간 관찰 포인트, morning/global desk wording.",
                 "- Avoid AI-only newsletter tone; balance industrial, policy, capital, and domestic application signals.",
@@ -1764,12 +1763,12 @@ def build_keysuri_generation_prompt(prompt_input: dict) -> str:
                 "- If source detail is thin: set detail_insufficient=true and state uncertainty briefly; do not invent facts.",
                 "",
                 "KOREA TECH TOP5 DEPTH (mandatory per item — use TOP_5_SELECTED metadata)",
-                "- selection_reason: 2+ Korean sentences — why selected for domestic interpretation (category, signal type, Korea angle).",
-                "- what_happened: 2-4 Korean sentences grounded in source text only.",
-                "- why_now: 2-3 Korean sentences — why it matters in Korea today (policy, supply chain, company action).",
-                "- owner_angle: 2-3 Korean sentences — what 주인님 should watch, prepare, or decide tomorrow.",
+                "- selection_reason: explain selection using facts supported by the source.",
+                "- what_happened: concise Korean sentences grounded in source text only.",
+                "- why_now: explain source-supported relevance, or say the effect is unconfirmed.",
+                "- owner_angle: state a source-supported observation or what remains unconfirmed.",
                 "- next_watch: concrete 내일 볼 지점 / follow-up checkpoints in Korean (2+ items when possible).",
-                "- Reflect owner_action_line and next_day_impact_line from metadata in natural Korean prose.",
+                "- Use owner_action_line and next_day_impact_line only when supported by the article; selection metadata alone is not evidence.",
                 "- angle_chip should read as 국내 적용 when item overlaps Global but has Korea application.",
                 "- hype_caution: required when pr_hype_warning — state 과장 주의 / 보도자료 주의 without amplifying PR language.",
                 "- FORBIDDEN in all visible fields: 총점, 점수, 스코어, score, scoring — never expose internal evaluation numbers in reader-facing copy.",
@@ -1780,9 +1779,8 @@ def build_keysuri_generation_prompt(prompt_input: dict) -> str:
                 "- Do NOT use impact-axis names as market_lens labels: 개인 투자자, 사업자/프리랜서, "
                 "관련 업종, 협력사/소부장, 일자리/지역, 투자, 투자자, 수혜주.",
                 "- Put those perspectives in market_impact or impact-translation prose only — never as market_lens values.",
-                "- market_impact: exactly one Korean sentence stating the market consequence for this item — "
-                "not an article recap. It should translate where the signal lands for related industries, "
-                "suppliers/materials/parts/equipment, jobs/regions, ordinary investors, or SMB/freelancers.",
+                "- market_impact: exactly one Korean sentence describing a source-supported implication or explicitly "
+                "stating that the market consequence is unconfirmed.",
                 "- market_impact must NEVER contain buy/sell directives (매수, 매도) or name a specific stock to trade.",
                 "",
                 "KOREA IMPACT TRANSLATION LAYER (mandatory — ordinary-reader downstream impact)",
@@ -1793,43 +1791,35 @@ def build_keysuri_generation_prompt(prompt_input: dict) -> str:
                 "테스트, 전력, 냉각, 데이터센터, 지역, 일자리, 채용, 외주, 유지보수, 교육, 비용 구조, "
                 "도입 일정, 자영업, 프리랜서, 중소기업.",
                 "- Upper-layer market terms are allowed but insufficient by themselves: M&A, 투자유치, 정책금융, "
-                "외국인 자금, 조달, 발주, 수혜주. If you use them, immediately translate what changes for "
-                "suppliers, workers, regional operators, SMBs, freelancers, or ordinary investors.",
-                "- Semiconductor example: do not stop at 수혜주. Explain 장비·소재·부품·패키징·테스트 협력사, "
-                "전력·냉각, 지역 채용 or 유지보수 demand.",
-                "- AI example: do not stop at AI 투자. Explain 업무 자동화, 교육 수요, 보안, SaaS 비용, "
-                "외주 단가, 프리랜서 업무 변화.",
-                "- Infrastructure/policy example: do not stop at 조달 or 정책금융. Explain 데이터센터, 전력, "
-                "공사·자재·설계·감리, 지역 일자리, 중소기업 참여 요건.",
+                "외국인 자금, 조달, 발주, 수혜주. Explain effects on workers or companies only when the source supports them.",
+                "- Potential examples include 장비·소재·부품·패키징·테스트, 전력·냉각, 지역 채용, 유지보수, "
+                "업무 자동화, 교육, 보안, SaaS 비용, 프리랜서 업무, 데이터센터 and 조달. Do not infer them from a category alone.",
                 "",
                 "KOREA MARKET SIGNAL DEPTH (mandatory — TOP5 is a signal ranking, not a news ranking)",
                 "- TOP 5는 뉴스 순위가 아니라 신호 순위다: ranking order reflects market impact, customer "
                 "usefulness, and tomorrow-reaction likelihood — not recency alone.",
-                "- Every TOP5 item must bridge to at least 3 of these market lenses: "
-                + ", ".join(KOREA_MARKET_LENS_AXES) + ".",
+                "- Consider these market lenses only where supported: "
+                + ", ".join(KOREA_MARKET_LENS_AXES) + ". Do not invent a minimum number of effects.",
                 "- Every item must answer in Korean: 이 뉴스가 왜 국내 시장 신호인가? 주식/채권/환율/금리/산업/정책/"
                 "일자리 중 어디에 영향을 줄 수 있는가? 일반 고객은 무엇을 조심하거나 확인해야 하는가? 내일 바로 볼 "
                 "체크포인트는 무엇인가?",
                 "- If a global story is used, it must carry an explicit domestic bridge: 국내 기업 영향, 국내 정책 영향, "
                 "국내 증시·섹터 영향, 국내 환율·금리·자금시장 영향, or 국내 고객 행동 영향.",
-                "- Do not make every market_impact a finance-only defensive sentence such as 직접 영향 제한적, "
-                "참고 축, 기준금리 일정만, or 2차 반응. Explain the concrete downstream landing point.",
+                "- If the source does not establish a concrete downstream effect, say it is unconfirmed.",
                 "- keysuri_judgment must read as one of these action postures, not a bare recap label: "
                 + ", ".join(KOREA_JUDGMENT_ACTION_POSTURES) + ".",
                 "",
                 "KOREA FORBIDDEN NEWS-SUMMARY STYLE (avoid repetition — occasional single use is normal Korean prose; "
                 "repeated use reads as an auto-summarized wire digest instead of a judgment briefing)",
                 *[f"- {phrase!r}" for phrase in KOREA_NEWS_SUMMARY_FORBIDDEN_PHRASES],
-                "- Do not write 발표했다/밝혔다/추진한다/의미가 있다 as the main framing without translating into a "
-                "market or customer consequence.",
+                "- Preserve 발표했다/밝혔다/추진한다 where they accurately describe source attribution or stage.",
                 "- Prefer market-judgment phrasing instead, for example:",
                 *[f"  · {phrase!r}" for phrase in KOREA_RECOMMENDED_MARKET_JUDGMENT_PHRASES],
                 "",
                 "KOREA DEEP DIVE MUST NOT RECAP TOP5 (mandatory)",
                 "- deep_dive must not simply restate the five TOP5 items one by one in the same order as a recap.",
-                "- deep_dive must propose ONE market-structure judgment frame connecting all five signals, e.g.: "
-                "'오늘 5개 뉴스는 모두 AI가 서비스 실험 단계를 지나 지역·전력·데이터센터·조달·산업용 솔루션으로 "
-                "내려앉는 과정입니다.'",
+                "- A shared market-structure judgment is optional and must be supported by the selected articles. "
+                "Otherwise describe distinct signals and their own confirmation points.",
                 "",
                 "KOREA RISK = HOLD CRITERIA, NOT ABSTRACT WARNING (mandatory, 2+ statements)",
                 "- 위험 요인 must state what to not assume yet (무엇을 아직 단정하지 말아야 하는가).",
@@ -1986,6 +1976,9 @@ def build_keysuri_generation_prompt(prompt_input: dict) -> str:
             "FORBIDDEN OUTPUTS",
             *[f"- {item}" for item in (contract.get("forbidden_outputs") or [])],
             "",
+            "GENERATION INSTRUCTIONS (source fidelity takes precedence over inferred impacts)",
+            *[f"- {item}" for item in (contract.get("generation_instructions") or [])],
+            "",
             "ALLOWED SOURCE IDS",
             json.dumps(contract.get("allowed_source_ids"), ensure_ascii=False, indent=2),
             "",
@@ -2105,6 +2098,7 @@ def build_keysuri_generation_prompt_compact(
         "- deep_dive.body: 3-5 short Korean sentences. key_implications: 2 short sentences.",
         "- one_line_checkpoint and closing_message: one short sentence each.",
         "- Do not invent sources, numbers, or dates.",
+        *[f"- {item}" for item in (contract.get("generation_instructions") or [])],
         f"- Use section labels: {labels.get('deep_dive')!r}, "
         f"{labels.get('one_line_checkpoint')!r}, {labels.get('closing_sources')!r}",
         "",
