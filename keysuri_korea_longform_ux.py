@@ -932,6 +932,25 @@ def _korea_industry_label(value: str) -> str:
     return ""
 
 
+def _korea_item_industry_label(item: Mapping[str, Any]) -> str:
+    """Avoid expanding a combined selection category into unsupported topics."""
+    label = _korea_industry_label(_text(item.get("category_label_ko") or item.get("primary_category")))
+    evidence = " ".join(_text(item.get(k)) for k in (
+        "korean_title", "headline", "summary", "what_happened",
+    )).lower()
+    if label == "배터리·에너지":
+        battery = any(x in evidence for x in ("배터리", "이차전지", "2차전지", "전기차", "battery"))
+        energy = any(x in evidence for x in ("에너지", "전력", "원전", "발전", "전기본", "송전"))
+        if battery and energy:
+            return label
+        return "배터리" if battery else "에너지" if energy else ""
+    if label == "스타트업 투자":
+        if any(x in evidence for x in ("스타트업", "창업", "벤처", "startup")):
+            return label
+        return "기업 투자" if any(x in evidence for x in ("투자", "증자", "지분", "자금", "인수")) else ""
+    return label
+
+
 def _join_korea_industry_phrase(industries: Sequence[str], *, sep: str = "·") -> str:
     """Join industry labels without repeating the leading '국내 ' after the first item.
 
@@ -1023,14 +1042,13 @@ def _build_domestic_industry_block(items: Sequence[Mapping[str, Any]]) -> str:
     items = [item for item in items if isinstance(item, dict)]
     industries: List[str] = []
     for item in items:
-        cat = _korea_industry_label(_text(item.get("category_label_ko") or item.get("primary_category")))
+        cat = _korea_item_industry_label(item)
         if cat and cat not in industries:
             industries.append(cat)
-    industry_phrase = _join_korea_industry_phrase(industries[:3], sep=", ") or "반도체·AI·정책·투자"
+    industry_phrase = _join_korea_industry_phrase(industries[:3], sep=", ") or "국내 테크"
     body = (
-        f"국내 TOP5를 묶으면 {industry_phrase} 축이 동시에 움직이며 "
-        f"산업 일정·자본 배분·규제 대응이 겹칩니다. "
-        f"한국 기업·공급망 관점에서 협력·조달·투자 우선순위가 함께 흔들리는 국내 산업 영향입니다."
+        f"국내 TOP5는 {industry_phrase} 관련 소식을 다룹니다. "
+        f"개별 사업의 일정과 조달·투자 단계는 각 기사의 확인된 내용을 따릅니다."
     )
     return clamp_korea_block(finalize_korea_visible_field(body))
 
@@ -1820,13 +1838,13 @@ def build_korea_market_frame_line(items: Sequence[Mapping[str, Any]]) -> str:
     theme = _theme_phrase(items)
     industries: List[str] = []
     for item in items:
-        cat = _korea_industry_label(_text(item.get("category_label_ko") or item.get("primary_category")))
+        cat = _korea_item_industry_label(item)
         if cat and cat not in industries:
             industries.append(cat)
-    industry_phrase = _join_korea_industry_phrase(industries[:3], sep=", ") or "반도체·AI·정책·투자"
+    industry_phrase = _join_korea_industry_phrase(industries[:3], sep=", ") or "국내 테크"
     return (
-        f"오늘 다섯 신호를 하나로 보면, {attach_or(theme, OBJECT, theme + ' 흐름을')} 축으로 {industry_phrase} 흐름이 "
-        f"같은 방향으로 움직이는 시장 구조입니다. 개별 뉴스보다 발주·일정·정책 확인 순서가 먼저입니다."
+        f"오늘은 {industry_phrase} 관련 신호를 살펴봅니다. "
+        f"각 소식의 발주·일정·정책 단계는 개별 근거에 따라 확인합니다."
     )
 
 
@@ -1874,11 +1892,11 @@ def _memo_summary_line(items: Sequence[Mapping[str, Any]], theme: str) -> str:
     'HBM·파운드리·국내 AI 투자' recitation that ignores what actually ran."""
     industries: List[str] = []
     for item in items:
-        cat = _korea_industry_label(_text(item.get("category_label_ko") or item.get("primary_category")))
+        cat = _korea_item_industry_label(item)
         if cat and cat not in industries:
             industries.append(cat)
     industry_phrase = _join_korea_industry_phrase(industries[:3], sep="·") or "국내 테크"
-    return f"오늘은 {attach_or(theme, SUBJECT, theme + ' 축이')} {industry_phrase} 흐름을 한 번에 묶었습니다."
+    return f"오늘은 {industry_phrase} 관련 소식의 확인된 내용과 후속 일정을 살펴봤습니다."
 
 
 def build_korea_evening_memo(
