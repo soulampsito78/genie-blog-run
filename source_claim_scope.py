@@ -60,6 +60,10 @@ def inspect_source_scope(fields, *, mode: str, payload: Mapping[str, Any], sourc
     evidence = selected_source_evidence(source_input)
     top = payload.get("top_5_news") or {}
     items = top.get("items", []) if isinstance(top, Mapping) else []
+    input_top = source_input.get("top_5_news") or {}
+    input_items = input_top.get("items", []) if isinstance(input_top, Mapping) else []
+    pack = source_input.get("source_pack") or {}
+    claims = pack.get("claims", []) if isinstance(pack, Mapping) else []
     today_sources = source_input.get("top_market_news") or []
     findings = []
     for field in fields:
@@ -95,6 +99,29 @@ def inspect_source_scope(fields, *, mode: str, payload: Mapping[str, Any], sourc
         source = " ".join(_source_text(s) for s in bound)
         if not source:
             continue
+        if mode == "keysuri_korea_tech" and 0 < field.card_index <= len(items):
+            identity = items[field.card_index - 1].get("news_id")
+            selected = next((x for x in input_items if isinstance(x, Mapping)
+                             and identity and x.get("news_id") == identity), None)
+            selected_ids = set(selected.get("source_ids") or []) if selected else set()
+            scoped = [
+                str(c.get("summary") or "")
+                for c in claims
+                if isinstance(c, Mapping) and c.get("claim_id") == identity
+                and selected_ids.intersection(c.get("source_ids") or [])
+            ]
+            source_with_claim = source + " " + " ".join(scoped)
+            # Compare the same multiplier and source identity. A general energy
+            # forecast is not automatically an electricity-demand forecast.
+            for match in re.finditer(r"에너지\s*수요.{0,80}?(\d+(?:\.\d+)?)\s*배", source_with_claim):
+                number = re.escape(match.group(1))
+                output_pattern = r"전력\s*수요.{0,100}?" + number + r"\s*배"
+                if (re.search(output_pattern, field.text)
+                        and not re.search(output_pattern, source_with_claim)):
+                    findings.append((CLAIM_SCOPE_UNVERIFIED, field.path,
+                                     "원문 에너지 수요 전망을 전력 수요로 바꿔 원문 범위 확인이 필요합니다.",
+                                     field.card_index))
+                    break
         for clause in re.split(r"(?<!\d)[.!?。](?!\d)|\n|하지만|그러나|다만|(?<=했)지만", field.text):
             # A statement that completion is unknown or a future checkpoint
             # must not be mistaken for an assertion of completion.
