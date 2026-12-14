@@ -872,6 +872,36 @@ def _build_source_entries_from_items(
     return sources, claims, stamp
 
 
+
+def _preserve_selected_rss_evidence(source_pack: dict, prompt_input: dict,
+                                    fetched: Sequence[FetchedFeedItem]) -> int:
+    """Retain bounded RSS evidence for selected IDs after ranking, without a fetch.
+
+    The first 500 characters remain the ranking input.  Only exactly matched
+    selected articles receive their existing feed summary (not article text),
+    capped at 4000 chars. Other candidates and frozen inputs stay unchanged.
+    """
+    top = prompt_input.get("top_5_news") or {}
+    selected = {str(sid) for item in top.get("items", []) if isinstance(item, dict)
+                for sid in (item.get("source_ids") or [])} if isinstance(top, dict) else set()
+    by_id = {_source_id_for_link(x.feed_id, x.link): x for x in fetched
+             if isinstance(x, FetchedFeedItem)}
+    count = 0
+    for collection in ("sources", "backfill_sources"):
+        for source in source_pack.get(collection) or []:
+            if not isinstance(source, dict):
+                continue
+            sid = str(source.get("source_id") or "")
+            item = by_id.get(sid)
+            if sid not in selected or item is None or source.get("source_url") != item.link:
+                continue
+            full = normalize_feed_source_text(item.summary or item.title).text[:4000]
+            if len(full) > len(str(source.get("snippet") or "")):
+                source["snippet"] = full
+                count += 1
+    return count
+
+
 def build_live_candidate_source_pack(
     program_id: str,
     items: Sequence[FetchedFeedItem],
@@ -3339,10 +3369,16 @@ def run_keysuri_live_source_smoke(
             json.dumps(source_pack, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-
     prompt_input = build_keysuri_prompt_input(
         program_id, source_pack, trigger_source=trigger_source
     )
+    if frozen_path is None and _preserve_selected_rss_evidence(source_pack, prompt_input, fetched):
+        prompt_input["source_pack"] = source_pack
+        pack_path.write_text(
+            json.dumps(source_pack, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
     if prompt_input.get("prompt_status") != "ready_for_generation":
         funnel = prompt_input.get("candidate_funnel_summary")
         hold_codes = _bounded_prompt_hold_reason_codes(prompt_input)
