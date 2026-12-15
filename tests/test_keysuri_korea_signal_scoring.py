@@ -111,6 +111,27 @@ class KeysuriKoreaSignalScoringTests(unittest.TestCase):
         )
         self.assertEqual(primary, "korea_startup_investment")
 
+    def test_semiconductor_investment_tie_is_not_generic_company_strategy(self) -> None:
+        primary, secondary, _, _ = classify_korea_tech_category(
+            "LG이노텍, 반도체 기판 사업 경쟁력 강화에 3조원 투자"
+        )
+        self.assertEqual(primary, "korea_semiconductor")
+        self.assertIn("korea_big_company_strategy", secondary)
+
+        # A company investment without an identified chip business keeps its
+        # normal classification; the rule is not a general investment boost.
+        primary, _, _, _ = classify_korea_tech_category("LG전자 사업 전략 투자")
+        self.assertNotEqual(primary, "korea_semiconductor")
+
+    def test_major_announced_chip_investment_outranks_unconfirmed_talks(self) -> None:
+        from keysuri_korea_signal_scoring import _score_domestic_structure
+        announced = "LG이노텍이 반도체 기판 사업에 3조원 투자 계획을 밝혔다."
+        unconfirmed = "LG이노텍이 반도체 기판 사업에 3조원 투자 검토를 밝혔다."
+        self.assertGreater(_score_domestic_structure(announced),
+                           _score_domestic_structure(unconfirmed))
+        self.assertEqual(_score_domestic_structure(announced), 20)
+        self.assertLess(_score_domestic_structure("LG이노텍 반도체 매출 3조원, 투자 검토"), 20)
+
     def test_ai_capped_at_two_when_non_ai_qualify(self) -> None:
         items = [
             _item(

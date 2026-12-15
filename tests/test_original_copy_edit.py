@@ -328,6 +328,57 @@ def test_admin_entry_requires_auth_csrf_and_saves_literal_copy_only(setup, monke
     sender.assert_called_once()
 
 
+def test_long_editor_keeps_all_fields_and_saves_changes_from_separate_groups(setup):
+    from html.parser import HTMLParser
+    from main import app
+
+    run, _, sender = setup
+    original = '<html><body>' + ''.join(f'<p>문장 {n} 원문</p>' for n in range(180)) + '</body></html>'
+    artifacts.save_run_artifact(artifacts.load_run_artifact(run, normalize=False), email_html=original)
+    meta = artifacts.load_run_artifact(run, normalize=False)
+    _, fields = edit.editable_segments(original)
+
+    class EditorParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.groups = []
+            self.fields = []
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == 'details' and attrs.get('name') == 'copy-edit-group':
+                self.groups.append(attrs)
+            if tag == 'textarea' and 'data-copy-field' in attrs:
+                self.fields.append((attrs['data-copy-field'], attrs['data-before-sha256']))
+
+    client = TestClient(app, base_url='https://testserver')
+    client.post('/admin/login', data={'password': 'copy-editor-test-password'})
+    page = client.get(f'/admin/runs/{run}/copy-edit')
+    parser = EditorParser()
+    parser.feed(page.text)
+    assert page.status_code == 200
+    assert len(parser.groups) == 18
+    assert 'open' in parser.groups[0]
+    assert all('open' not in group for group in parser.groups[1:])
+    assert parser.fields == [(field['field_id'], field['text_sha256']) for field in fields]
+
+    changes = [{'field_id': f['field_id'], 'before_sha256': f['text_sha256'],
+                'replacement': f['text'] + ' 교정'} for f in (fields[0], fields[-1])]
+    data = {'expected_html_sha256': sha256(original.encode()).hexdigest(),
+            'expected_meta_sha256': edit._digest(meta), 'changes_json': json.dumps(changes),
+            'actual_actor': 'CODEX'}
+    preview = client.post(f'/admin/runs/{run}/copy-edit/preview', data=data)
+    assert preview.status_code == 200 and '문장 0 원문 교정' in preview.text
+    assert '문장 179 원문 교정' in preview.text
+    assert artifacts.load_run_email_html(run) == original
+    response = client.post(f'/admin/runs/{run}/copy-edit', data=data, follow_redirects=False)
+    assert response.status_code == 303
+    revised = artifacts.load_run_email_html(run)
+    assert '문장 0 원문 교정' in revised and '문장 179 원문 교정' in revised
+    assert '문장 1 원문' in revised
+    sender.assert_called_once()
+
+
 @pytest.fixture
 def scheduled_global(setup):
     now = datetime.now(ZoneInfo("Asia/Seoul"))
