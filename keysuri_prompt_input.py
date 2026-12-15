@@ -109,6 +109,10 @@ def _generation_instructions(program_id: str, news_scope: str, section_heading: 
         "do not invent a denial or exception if the input does not supply it.",
         "Preserve numeric ranges, units, dates, subjects and conditions together: "
         "60-70 people is not 60 people, and long-term energy demand is not electricity demand.",
+        "For phased projects, distinguish an estimated combined total for all phases from "
+        "the separately confirmed order or contract at each phase. Do not label the "
+        "combined estimate as a completed award; retain both the estimate and phase scope "
+        "where the amount appears in the headline, summary or analysis.",
         "Every market-judgment axis must be supported by a selected article; "
         "do not attribute one article's product or actions to another company.",
         "Maintain Kee-Suri premium private secretary tone; not public news anchor tone.",

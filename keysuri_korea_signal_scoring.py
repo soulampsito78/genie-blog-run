@@ -962,7 +962,14 @@ def classify_korea_tech_category(
     # Global vendor names alone must not force the broad domestic bucket.
     if is_global_vendor_core_without_korea(text):
         hits = [(cat, n) for cat, n in hits if cat != "korea_domestic_impact"]
-    hits.sort(key=lambda pair: (-pair[1], pair[0]))
+    # When an article explicitly identifies the semiconductor business, a tie
+    # with the company name or the generic word "investment" should describe
+    # the industry rather than fall to alphabetical ordering. This does not
+    # turn a planned investment into a completed transaction.
+    explicit_semiconductor = "반도체" in lower
+    hits.sort(key=lambda pair: (-pair[1],
+                               0 if explicit_semiconductor and pair[0] == "korea_semiconductor" else 1,
+                               pair[0]))
     if not hits:
         default = (feed_default or "").strip()
         if default in KOREA_TECH_CATEGORIES:
@@ -1019,6 +1026,15 @@ def _score_domestic_structure(text: str) -> int:
     for pattern, pts in _STRUCTURE_KEYWORDS:
         if re.search(pattern, text, re.IGNORECASE):
             score += pts
+    # A source-announced, trillion-won-or-larger semiconductor investment
+    # is a concrete domestic industry signal even if the feed says "business
+    # investment" rather than "factory expansion". Purely prospective
+    # discussions do not earn this priority; it does not imply payment or a
+    # completed project.
+    if ("반도체" in text and re.search(r"(?<![\d.])(?:[1-9]\d*)(?:\.\d+)?\s*조\s*원\s*(?:규모\s*)?(?:투자|증설)", text)
+            and re.search(r"밝혔|발표|공시|결정", text)
+            and not re.search(r"(?:투자|증설)\s*(?:검토|가능성|논의)", text)):
+        score += 9
     return min(20, score)
 
 

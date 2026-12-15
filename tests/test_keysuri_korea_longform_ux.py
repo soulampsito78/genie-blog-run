@@ -94,7 +94,7 @@ class KeysuriKoreaLongformUxTests(unittest.TestCase):
         self.assertNotIn("H…", blob)
         self.assertNotIn("한쪽은 산업·인프라", blob)
         global_block = next(section for section in sections if section["label"] == "글로벌 영향")
-        self.assertIn("글로벌 AI 인프라", global_block["body"])
+        self.assertIn("글로벌 동향", global_block["body"])
         self.assertIn("한국 기업", global_block["body"])
         self.assertNotIn("?", next(section for section in sections if section["label"] == "위험 요인")["body"])
         judgment_block = next(section for section in sections if section["label"] == "키수리 판단")
@@ -220,10 +220,25 @@ class KeysuriKoreaLongformUxTests(unittest.TestCase):
         ]
         sections = structure_korea_deep_dive("", items)
         global_block = next(section for section in sections if section["label"] == "글로벌 영향")
-        self.assertIn("글로벌 AI 인프라", global_block["body"])
+        self.assertIn("글로벌 동향", global_block["body"])
         self.assertIn("한국 기업", global_block["body"])
+        self.assertNotIn("AI 에이전트", global_block["body"])
+        self.assertNotIn("플랫폼 경쟁", global_block["body"])
         self.assertNotIn("삼성전자, 'C랩 아웃사이드'", global_block["body"])
         self.assertNotIn("전기공사협회 전북도회", global_block["body"])
+
+    def test_global_impact_does_not_invent_themes_for_domestic_equipment_news(self) -> None:
+        items = [
+            {"korean_title": "산업용 4족보행 로봇 상반기 출하량"},
+            {"korean_title": "용인 반도체 공장 화학약품 공급 설비"},
+            {"korean_title": "세계 반도체 제조장비 매출 전망"},
+            {"korean_title": "전력변압기 생산시설 투자 계획"},
+            {"korean_title": "국내 스타트업 해외 투자 접근성"},
+        ]
+        sections = structure_korea_deep_dive("", items)
+        body = next(section["body"] for section in sections if section["label"] == "글로벌 영향")
+        for unsupported in ("AI 에이전트", "플랫폼 경쟁", "자본시장에 압력", "재배치해야"):
+            self.assertNotIn(unsupported, body)
 
     def test_forbidden_label_detector(self) -> None:
         retired = [{"label": "오늘의 핵심 흐름", "body": "본문"}]

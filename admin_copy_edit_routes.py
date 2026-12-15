@@ -76,7 +76,16 @@ def copy_edit_page(request: Request, run_id: str):
     inner += '<label>수정 담당 <select name="actual_actor"><option value="ADMIN_SESSION">관리자 세션</option><option value="CODEX">Codex</option></select></label>'
     inner += '<input type="hidden" name="expected_html_sha256" value="' + sha256(original.encode()).hexdigest() + '">'
     inner += '<input type="hidden" name="expected_meta_sha256" value="' + _digest(meta) + '">'
-    inner += '<input type="hidden" name="changes_json" value="[]">' + ''.join(rows)
+    # Keep every input in the same form so edits in collapsed sections are
+    # submitted together. A long unbroken list overwhelms some accessibility
+    # clients, making all of its controls inaccessible even though it renders.
+    groups = []
+    for start in range(0, len(rows), 10):
+        end = min(start + 10, len(rows))
+        groups.append('<details name="copy-edit-group"' + (' open' if start == 0 else '')
+                      + '><summary>문장 ' + str(start + 1) + '–' + str(end) + '</summary>'
+                      + ''.join(rows[start:end]) + '</details>')
+    inner += '<input type="hidden" name="changes_json" value="[]">' + ''.join(groups)
     inner += '<button type="submit" formaction="/admin/runs/' + run_id + '/copy-edit/preview">변경 내용 미리보기</button> '
     inner += '<button type="submit">수정본 저장·검수 메일 보내기</button></form>' + script
     return HTMLResponse(admin._layout("문구만 수정", inner))

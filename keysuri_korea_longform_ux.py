@@ -1021,19 +1021,13 @@ def _build_global_impact_block(
     items: Sequence[Mapping[str, Any]],
     cleaned_body: str,
 ) -> str:
-    items = [item for item in items if isinstance(item, dict)]
-    global_pressure: List[str] = []
-    if any(_is_global_signal_item(item) for item in items):
-        global_pressure.append("해외 빅테크·플랫폼 일정")
-    blob = " ".join(_item_blob(item) for item in items)
-    if any(marker in blob for marker in _GLOBAL_MARKERS):
-        global_pressure.append("글로벌 공급망·인프라 변화")
-    pressure = "·".join(global_pressure[:2]) if global_pressure else "글로벌 AI 인프라·플랫폼 경쟁"
+    # A category or a foreign-company mention does not establish a causal
+    # market impact. The former template asserted AI agents, platforms and
+    # capital-market pressure for every selection, even when none was present.
+    del items, cleaned_body
     body = (
-        f"글로벌 AI 인프라·플랫폼 경쟁과 반도체 공급망·로봇과 AI 에이전트 축은 "
-        f"{attach_or(pressure, CONJUNCTION, pressure + ' 축과')} 맞물려 한국 기업·스타트업·공급망과 정책·자본시장에 압력을 전달합니다. "
-        f"한국 쪽에서는 해외 인프라·조달 구조 변화에 맞춰 투자·조달·파트너십 우선순위를 "
-        f"재배치해야 하는 단계입니다."
+        "글로벌 동향이 한국 기업의 수주와 실적에 미칠 영향은 선정 기사만으로 확정할 수 없습니다. "
+        "각 발표의 적용 범위와 후속 계약은 개별 기사에서 확인할 필요가 있습니다."
     )
     return clamp_korea_block(finalize_korea_visible_field(body))
 
