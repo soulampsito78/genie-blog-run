@@ -91,6 +91,7 @@ steps:
       - tests/test_selected_article_evidence_20261214.py
       - tests/test_keysuri_live_source_smoke.py
       - tests/test_today_claim_context_20261126.py
+      - tests/test_today_market_session_20261216.py
       - tests/test_keysuri_temporal_scope_20261125.py
       - tests/test_source_scope_review_policy.py
 
