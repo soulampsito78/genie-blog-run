@@ -13,6 +13,25 @@ PERSON_SCOPE = "customer_surface_person_scope_unverified"
 DOMESTIC_APPLICATION = "customer_surface_domestic_application_missing"
 CONSENSUS_SCOPE = "customer_surface_consensus_scope_unverified"
 
+_SAME_SESSION = re.compile(r"(?:같은|동일(?:한)?)\s*세션(?:에서|으로|의|에|\s*기준)")
+_ASIA_MARKET = re.compile(r"코스피|코스닥|닛케이|니케이|아시아|한국 증시|일본 증시")
+_US_MARKET = re.compile(r"S\s*&\s*P|나스닥|다우(?:존스)?(?!운)|미국 증시", re.I)
+
+
+def _merged_market_sessions(text):
+    """Find an explicit same-session claim combining Asian and US markets."""
+    for match in _SAME_SESSION.finditer(text):
+        if re.match(r"\s*(?:보지 않|묶지 않|아니|아닙|간주하지 않)", text[match.end():]):
+            continue
+        before = re.split(r"(?<=[.!?])\s+|\n", text[:match.start()])
+        after = re.split(r"(?<=[.!?])\s+|\n", text[match.end():], maxsplit=1)[0]
+        context = before[-1] + after
+        if not before[-1].strip() and len(before) > 1:
+            context = before[-2] + " " + context
+        if _ASIA_MARKET.search(context) and _US_MARKET.search(context):
+            return True
+    return False
+
 
 def _time(value):
     try:
@@ -118,6 +137,10 @@ def inspect_today_claim_context(fields, *, mode, payload, source_input):
     cards = payload.get("key_watchpoints") or []
     findings = _metadata_only_findings(fields, payload, source_input, rows)
     for field in fields:
+        if _merged_market_sessions(field.text):
+            findings.append((SESSION_CAUSALITY, field.path,
+                             "한국·일본과 미국의 정규장을 같은 세션으로 묶지 않았는지 확인이 필요합니다.",
+                             field.card_index))
         for row in rows:
             if field.card_index > 0:
                 if (field.card_index > len(cards)

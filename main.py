@@ -2561,21 +2561,27 @@ def stabilize_today_genie_market_narrative(
 
     labels = {"KOSPI": "코스피", "KOSDAQ": "코스닥", "NIKKEI": "니케이",
               "SPX": "S&P 500", "NASDAQ": "나스닥", "DJI": "다우존스"}
-    dates = sorted({str(v.get("market_date")) for v in observations.values() if v.get("market_date")})
-    groups: Dict[int, List[str]] = {1: [], -1: [], 0: []}
-    for instrument in labels:
-        obs = observations.get(instrument) or {}
-        if obs.get("observation_status") != "settled" or not isinstance(obs.get("pct_change"), (int, float)):
-            continue
-        pct = float(obs["pct_change"])
-        groups[1 if pct > 0 else -1 if pct < 0 else 0].append(
-            f"{labels[instrument]}({pct:+.2f}%)"
-        )
-    prefix = f"확정 마감 세션({', '.join(dates)}) 기준 " if dates else "확정 마감 기준 "
+    # Equal calendar dates or movement directions do not imply a shared session.
+    # Keep each market and each instrument's own date with its observation.
+    venues = (("한국", ("KOSPI", "KOSDAQ")), ("일본", ("NIKKEI",)),
+              ("미국", ("SPX", "NASDAQ", "DJI")))
     clauses: List[str] = []
-    for sign, heading in ((1, "상승 지수는 "), (-1, "하락 지수는 "), (0, "보합 지수는 ")):
-        if groups[sign]:
-            clauses.append((prefix if not clauses else "같은 세션에서 ") + heading + ", ".join(groups[sign]) + "입니다.")
+    for venue, instruments in venues:
+        sessions: Dict[str, List[str]] = {}
+        for instrument in instruments:
+            obs = observations.get(instrument) or {}
+            if obs.get("observation_status") != "settled" or not isinstance(obs.get("pct_change"), (int, float)):
+                continue
+            raw_date = obs.get("market_date")
+            try:
+                day = date.fromisoformat(str(raw_date)).isoformat()
+            except (TypeError, ValueError):
+                day = ""
+            pct = float(obs["pct_change"])
+            sessions.setdefault(day, []).append(f"{labels[instrument]}({pct:+.2f}%)")
+        for day, values in sessions.items():
+            basis = f"{day} 현지 마감" if day else "마감"
+            clauses.append(f"{venue} 증시 {basis} 기준 등락률은 " + ", ".join(values) + "입니다.")
     canonical = " ".join(clauses)
 
     def clean(text: Any) -> str:
